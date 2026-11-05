@@ -48,17 +48,36 @@ class PharmacyInvitation extends Model
     }
 
     /**
+     * Determine whether member invitations are offered at all.
+     *
+     * Hors périmètre pour l'instant (config `app.member_invitations`) : éteint,
+     * personne n'en envoie et aucune invitation déjà enregistrée n'est montrée.
+     */
+    public static function enabled(): bool
+    {
+        return (bool) config('app.member_invitations');
+    }
+
+    /**
      * Les invitations qu'une adresse doit encore accepter ou refuser.
      *
      * La comparaison est insensible à la casse : l'invitation est saisie à la
      * main par un titulaire, l'adresse du compte vient de Joomla, et rien ne
-     * garantit qu'elles s'écrivent pareil.
+     * garantit qu'elles s'écrivent pareil. Fonctionnalité éteinte, il n'y en
+     * a aucune : c'est le seul point par lequel passent la cloche, le centre
+     * de notifications et le tableau de bord.
      *
      * @param  Builder<PharmacyInvitation>  $query
      */
     #[Scope]
     protected function pendingForEmail(Builder $query, string $email): void
     {
+        if (! self::enabled()) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
         $query
             ->whereRaw('LOWER(email) = ?', [mb_strtolower($email)])
             ->whereNull('accepted_at')

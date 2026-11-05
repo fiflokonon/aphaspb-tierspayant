@@ -7,8 +7,11 @@ use App\Enums\PharmacyRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Pharmacies\DeletePharmacyRequest;
 use App\Http\Requests\Pharmacies\SavePharmacyRequest;
+use App\Http\Requests\Pharmacies\UpdatePharmacyRequest;
+use App\Models\City;
 use App\Models\Membership;
 use App\Models\Pharmacy;
+use App\Models\PharmacyInvitation;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,6 +31,7 @@ class PharmacyController extends Controller
 
         return Inertia::render('pharmacies/Index', [
             'pharmacies' => $user->toUserPharmacies(includeCurrent: true),
+            'canCreatePharmacy' => $user->can('create', Pharmacy::class),
         ]);
     }
 
@@ -55,8 +59,10 @@ class PharmacyController extends Controller
                 'id' => $pharmacy->id,
                 'name' => $pharmacy->name,
                 'slug' => $pharmacy->slug,
+                'city' => $pharmacy->city,
                 'whatsappPhone' => $pharmacy->whatsapp_phone,
             ],
+            'cities' => City::choices(),
             'members' => $pharmacy->members()->get()->map(function (User $member) {
                 /** @var Membership $membership */
                 $membership = $member->getRelation('pivot');
@@ -70,7 +76,7 @@ class PharmacyController extends Controller
                     'role_label' => $membership->role->label(),
                 ];
             }),
-            'invitations' => $pharmacy->invitations()
+            'invitations' => ! PharmacyInvitation::enabled() ? [] : $pharmacy->invitations()
                 ->whereNull('accepted_at')
                 ->get()
                 ->map(fn ($invitation) => [
@@ -88,7 +94,7 @@ class PharmacyController extends Controller
     /**
      * Update the specified pharmacy.
      */
-    public function update(SavePharmacyRequest $request, Pharmacy $pharmacy): RedirectResponse
+    public function update(UpdatePharmacyRequest $request, Pharmacy $pharmacy): RedirectResponse
     {
         Gate::authorize('update', $pharmacy);
 
@@ -97,6 +103,7 @@ class PharmacyController extends Controller
 
             $pharmacy->update([
                 'name' => $request->validated('name'),
+                'city' => $request->validated('city'),
                 'whatsapp_phone' => $request->validated('whatsapp_phone'),
             ]);
 

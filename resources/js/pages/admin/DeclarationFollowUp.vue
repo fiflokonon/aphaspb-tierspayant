@@ -54,6 +54,8 @@ const props = defineProps<{
         floorMonth: number;
         floorLabel: string;
         catchUpMonths: number;
+        openingDay: number;
+        maxOpeningDay: number;
         maxCatchUpMonths: number;
     };
 }>();
@@ -82,6 +84,7 @@ const rangeForm = useForm({
     floor_year: String(props.declarationRange.floorYear),
     floor_month: props.declarationRange.floorMonth,
     catch_up_months: String(props.declarationRange.catchUpMonths),
+    opening_day: String(props.declarationRange.openingDay),
 });
 
 function saveRange(): void {
@@ -273,14 +276,18 @@ const summaryLine = computed(
                 Fenêtre de déclaration — depuis
                 {{ declarationRange.floorLabel.toLowerCase() }}, rattrapage de
                 {{ declarationRange.catchUpMonths }} mois pour une nouvelle
-                officine
+                officine, mois déclarable à partir du
+                {{ declarationRange.openingDay }}
             </summary>
 
             <p class="mt-3 max-w-[720px] text-[13px]/[1.55] text-ink/60">
                 Les officines peuvent déclarer tout mois à partir du plancher.
                 Une officine n'est relancée que pour les mois qui suivent son
                 inscription, plus le nombre de mois de rattrapage choisi ici —
-                sans jamais descendre sous le plancher.
+                sans jamais descendre sous le plancher. Le mois en cours ne
+                s'ouvre à la déclaration qu'à partir du jour d'ouverture ;
+                avant, le mois le plus récent qu'on peut déclarer est le
+                précédent.
             </p>
 
             <form
@@ -319,6 +326,18 @@ const summaryLine = computed(
                         type="number"
                         min="0"
                         :max="declarationRange.maxCatchUpMonths"
+                        class="h-[40px] w-[96px] rounded-[10px] border-[1.5px] border-ink/[0.13] bg-card px-3 text-[13px] text-ink"
+                    />
+                </label>
+
+                <label class="flex flex-col gap-1 text-[12.5px] text-ink/60">
+                    Mois déclarable à partir du jour
+                    <input
+                        v-model="rangeForm.opening_day"
+                        type="number"
+                        min="1"
+                        :max="declarationRange.maxOpeningDay"
+                        data-test="declaration-opening-day"
                         class="h-[40px] w-[96px] rounded-[10px] border-[1.5px] border-ink/[0.13] bg-card px-3 text-[13px] text-ink"
                     />
                 </label>

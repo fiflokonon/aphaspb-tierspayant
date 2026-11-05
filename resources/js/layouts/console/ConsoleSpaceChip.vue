@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Building2 } from '@lucide/vue';
 import { computed } from 'vue';
 import { useConsoleShell } from '@/composables/useConsoleShell';
 
@@ -26,36 +27,22 @@ const space = computed(() => {
 </script>
 
 <template>
-    <div v-if="space" class="space-chip">
-        <!-- <span class="space-icon" aria-hidden="true">
-            <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-            >
-                <path d="M3 21h18" />
-                <path d="M5 21V9l7-5 7 5v12" />
-                <path d="M9 21v-5h6v5" />
-                <path d="M8 11h.01" />
-                <path d="M12 11h.01" />
-                <path d="M16 11h.01" />
-            </svg>
-        </span> -->
+    <div v-if="space" class="space-chip" data-test="console-space-chip">
+        <span class="space-icon" aria-hidden="true">
+            <Building2 />
+        </span>
 
-        <!-- <span class="space-content">
+        <span class="space-content">
             <span class="space-label">Espace de travail</span>
 
-            <span class="space-name">
+            <span class="space-name" data-test="console-space-name">
                 {{ space.name }}
             </span>
 
             <span v-if="space.complement" class="space-city">
                 {{ space.complement }}
             </span>
-        </span> -->
+        </span>
     </div>
 </template>
 
@@ -184,9 +171,13 @@ const space = computed(() => {
 
 /* Version utilisée dans le bandeau vert */
 
+/*
+  Pas de `display` ici : c'est l'en-tête qui décide si la puce du bandeau vert
+  s'affiche (sous 1024 px seulement). Un `display` sur deux classes écrasait
+  son `display: none` et faisait apparaître, sur bureau, ce texte blanc sur
+  fond clair.
+*/
 .space-chip.on-band {
-    display: inline-flex;
-
     max-width: 100%;
 
     padding: 0;
@@ -218,8 +209,16 @@ const space = computed(() => {
     color: rgb(255 255 255 / 0.65);
 }
 
+/*
+  Le bandeau vert fait 343 px : un nom long y passe à la ligne plutôt que
+  d'être amputé par l'ellipse du bandeau supérieur.
+*/
 .space-chip.on-band .space-name {
+    overflow: visible;
+
     color: #ffffff;
+
+    white-space: normal;
 }
 
 .space-chip.on-band .space-city {

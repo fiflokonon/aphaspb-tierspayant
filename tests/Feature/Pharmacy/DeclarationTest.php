@@ -7,6 +7,8 @@ use App\Models\Declaration;
 use App\Models\Insurer;
 use App\Models\Pharmacy;
 use App\Models\User;
+use App\Services\Declarations\DeclarationCalendar;
+use App\Services\Settings\SettingsRepository;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Inertia\Testing\AssertableInertia;
@@ -695,4 +697,77 @@ test('a declaration without a deposit date is refused, even unpaid', function ()
             'invoice_deposited_on' => null,
         ]))
         ->assertSessionHasErrors('invoice_deposited_on');
+});
+
+/*
+ * Jour d'ouverture (réglage admin) : le mois en cours ne se déclare qu'à
+ * partir de ce jour-là ; avant, le mois le plus récent est le précédent.
+ * Le décor du fichier est figé au 15 août 2026.
+ */
+function openDeclarationsOnDay(int $day): void
+{
+    app(SettingsRepository::class)->set(SettingsRepository::DECLARATION_OPENING_DAY, $day);
+}
+
+test('by default the month in progress is declarable from its first day', function () {
+    $this->travelTo(CarbonImmutable::create(2026, 8, 1));
+    [$user] = officineWith(1);
+
+    $this->actingAs($user)
+        ->get(route('pharmacy.declare'))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('period.year', 2026)
+            ->where('period.month', 8),
+        );
+});
+
+test('before the opening day the screen proposes the previous month, and the month in progress is refused', function () {
+    openDeclarationsOnDay(20);
+    [$user, $insurers] = officineWith(1);
+
+    $this->actingAs($user)
+        ->get(route('pharmacy.declare'))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('period.month', 7)
+            ->where('periods.0.month', 7)
+            ->where('periods.0.isCurrent', true),
+        );
+
+    // Demandé à la main, août retombe sur juillet plutôt qu'un formulaire
+    // que l'enregistrement refuserait.
+    $this->actingAs($user)
+        ->get(route('pharmacy.declare', ['year' => 2026, 'month' => 8]))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('period.month', 7));
+
+    $this->actingAs($user)
+        ->post(route('pharmacy.declare.store'), declarationPayload($insurers[0]))
+        ->assertSessionHasErrors(['period' => 'Ce mois ne peut être déclaré qu’à partir du 20 août 2026.']);
+
+    $this->actingAs($user)
+        ->post(route('pharmacy.declare.store'), declarationPayload($insurers[0], [
+            'period_month' => 7,
+            'invoice_deposited_on' => '2026-07-01',
+            'payments' => [['amount' => 860_000, 'paid_on' => '2026-07-12']],
+        ]))
+        ->assertSessionHasNoErrors();
+});
+
+test('from the opening day the month in progress is declarable', function () {
+    openDeclarationsOnDay(15);
+    [$user, $insurers] = officineWith(1);
+
+    $this->actingAs($user)
+        ->post(route('pharmacy.declare.store'), declarationPayload($insurers[0]))
+        ->assertSessionHasNoErrors();
+
+    expect(Declaration::query()->where('period_month', 8)->exists())->toBeTrue();
+});
+
+test('before the opening day the previous month is not reproached as late', function () {
+    openDeclarationsOnDay(20);
+    [$user] = officineWith(1);
+
+    $outstanding = app(DeclarationCalendar::class)->outstanding($user->currentPharmacy);
+
+    expect(array_column($outstanding, 'month'))->not->toContain(7)->not->toContain(8);
 });

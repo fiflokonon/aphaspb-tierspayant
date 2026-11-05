@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Gate;
  *
  * @phpstan-type NavItem array{label: string, href: string, active: bool, icon: string}
  * @phpstan-type Account array{name: string, administrator: bool, logoutHref: string, pharmacy: CurrentPharmacy|null, pharmacies: list<SwitchablePharmacy>}
- * @phpstan-type CurrentPharmacy array{name: string, city: string|null}
+ * @phpstan-type CurrentPharmacy array{name: string, city: string|null, editHref: string|null}
  * @phpstan-type SwitchablePharmacy array{name: string, slug: string, switchHref: string, current: bool}
  */
 class ConsoleNavigation
@@ -98,7 +98,15 @@ class ConsoleNavigation
             return null;
         }
 
-        return ['name' => $pharmacy->name, 'city' => $pharmacy->city];
+        return [
+            'name' => $pharmacy->name,
+            'city' => $pharmacy->city,
+            // Null for a member without the right: the menu then offers no
+            // entry, rather than one that ends on a 403.
+            'editHref' => Gate::forUser($user)->allows('update', $pharmacy)
+                ? route('pharmacies.edit', ['pharmacy' => $pharmacy->slug], absolute: false)
+                : null,
+        ];
     }
 
     /**

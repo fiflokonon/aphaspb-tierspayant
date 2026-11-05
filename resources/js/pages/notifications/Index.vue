@@ -107,8 +107,7 @@ const empty = computed(() => props.notifications.items.total === 0);
                 <p class="empty-title">Rien à signaler</p>
 
                 <p class="empty-body">
-                    Les récapitulatifs de retard de paiement et les invitations
-                    apparaîtront ici.
+                    Les récapitulatifs de retard de paiement apparaîtront ici.
                 </p>
             </div>
 

@@ -30,28 +30,8 @@ class PharmacyProfileController extends Controller
 
         return Inertia::render('onboarding/Profile', [
             'pharmacy' => $user->currentPharmacy?->only(['name', 'city', 'whatsapp_phone']),
-            'cities' => $this->cityChoices(),
+            'cities' => City::choices(),
         ]);
-    }
-
-    /**
-     * The communes the city field offers, each with its pharmaceutical region.
-     *
-     * The list is closed: the region follows from the city, so a locality
-     * outside the reference data would leave the officine in no region. The
-     * region travels with each commune so the form can show it the moment a
-     * city is picked, without a round trip.
-     *
-     * @return list<array{name: string, region: string|null}>
-     */
-    protected function cityChoices(): array
-    {
-        return array_values(City::query()
-            ->with('region:id,name')
-            ->orderBy('name')
-            ->get(['id', 'name', 'region_id'])
-            ->map(fn (City $city) => ['name' => $city->name, 'region' => $city->region?->name])
-            ->all());
     }
 
     public function store(SavePharmacyProfileRequest $request, CreatePharmacy $createPharmacy): RedirectResponse

@@ -1,8 +1,10 @@
 <?php
 
 use App\Enums\PharmacyRole;
+use App\Models\City;
 use App\Models\Pharmacy;
 use App\Models\User;
+use App\Services\Settings\SettingsRepository;
 use Inertia\Testing\AssertableInertia;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -17,7 +19,7 @@ test('the pharmacies index page can be rendered', function () {
 });
 
 test('pharmacies can be created', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->notOnboarded()->create();
 
     $response = $this
         ->actingAs($user)
@@ -33,7 +35,7 @@ test('pharmacies can be created', function () {
 });
 
 test('pharmacy slug uses next available suffix', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->notOnboarded()->create();
 
     Pharmacy::factory()->create(['name' => 'Acme', 'slug' => 'acme']);
     Pharmacy::factory()->create(['name' => 'Acme One', 'slug' => 'acme-1']);
@@ -80,6 +82,7 @@ test('pharmacies can be updated by owners', function () {
         ->actingAs($user)
         ->patch(route('pharmacies.update', $pharmacy), [
             'name' => 'Updated Name',
+            'city' => $pharmacy->city,
         ]);
 
     $response->assertRedirect(route('pharmacies.edit', $pharmacy->fresh()));
@@ -388,7 +391,7 @@ test('the owner updates the WhatsApp number of the officine', function () {
     $pharmacy->members()->attach($user, ['role' => PharmacyRole::Owner->value]);
 
     $this->actingAs($user)
-        ->patch(route('pharmacies.update', $pharmacy), ['name' => 'Original Name', 'whatsapp_phone' => '002290197000000'])
+        ->patch(route('pharmacies.update', $pharmacy), ['name' => 'Original Name', 'city' => $pharmacy->city, 'whatsapp_phone' => '002290197000000'])
         ->assertSessionHasNoErrors();
 
     expect($pharmacy->fresh()->whatsapp_phone)->toBe('+2290197000000');
@@ -402,4 +405,103 @@ test('the edit screen shows the WhatsApp number', function () {
     $this->actingAs($user)
         ->get(route('pharmacies.edit', $pharmacy))
         ->assertInertia(fn (AssertableInertia $page) => $page->where('pharmacy.whatsappPhone', '+2290197000000'));
+});
+
+test('the owner moves the officine to another city of the list', function () {
+    $user = User::factory()->create();
+    $pharmacy = Pharmacy::factory()->create(['city' => 'Cotonou']);
+    $pharmacy->members()->attach($user, ['role' => PharmacyRole::Owner->value]);
+    City::factory()->create(['name' => 'Parakou']);
+
+    $this->actingAs($user)
+        ->patch(route('pharmacies.update', $pharmacy), ['name' => $pharmacy->name, 'city' => 'Parakou'])
+        ->assertSessionHasNoErrors();
+
+    expect($pharmacy->fresh()->city)->toBe('Parakou');
+});
+
+test('a city outside the list is refused', function () {
+    $user = User::factory()->create();
+    $pharmacy = Pharmacy::factory()->create(['city' => 'Cotonou']);
+    $pharmacy->members()->attach($user, ['role' => PharmacyRole::Owner->value]);
+
+    $this->actingAs($user)
+        ->patch(route('pharmacies.update', $pharmacy), ['name' => $pharmacy->name, 'city' => 'Atlantide'])
+        ->assertSessionHasErrors('city');
+
+    expect($pharmacy->fresh()->city)->toBe('Cotonou');
+});
+
+test('an officine registered before the city list keeps its typed city on rename', function () {
+    $user = User::factory()->create();
+    $pharmacy = Pharmacy::factory()->create(['city' => 'Godomey-Togoudo']);
+    $pharmacy->members()->attach($user, ['role' => PharmacyRole::Owner->value]);
+
+    $this->actingAs($user)
+        ->patch(route('pharmacies.update', $pharmacy), ['name' => 'Nouveau Nom', 'city' => 'Godomey-Togoudo'])
+        ->assertSessionHasNoErrors();
+
+    expect($pharmacy->fresh())
+        ->name->toBe('Nouveau Nom')
+        ->city->toBe('Godomey-Togoudo');
+});
+
+test('the edit screen offers the city list with the current city', function () {
+    $user = User::factory()->create();
+    $pharmacy = Pharmacy::factory()->create(['city' => 'Cotonou']);
+    $pharmacy->members()->attach($user, ['role' => PharmacyRole::Owner->value]);
+    City::factory()->create(['name' => 'Parakou']);
+
+    $this->actingAs($user)
+        ->get(route('pharmacies.edit', $pharmacy))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('pharmacy.city', 'Cotonou')
+            ->where('cities', fn ($cities) => collect($cities)->pluck('name')->contains('Parakou')),
+        );
+});
+
+test('a titulaire who already owns an officine cannot create a second one', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->post(route('pharmacies.store'), ['name' => 'Deuxième Officine'])
+        ->assertForbidden();
+
+    $this->assertDatabaseMissing('pharmacies', ['name' => 'Deuxième Officine']);
+});
+
+test('a titulaire creates a second officine once the admin allows several', function () {
+    app(SettingsRepository::class)->set(SettingsRepository::MULTI_PHARMACY_OWNERSHIP, 1);
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->post(route('pharmacies.store'), ['name' => 'Deuxième Officine'])
+        ->assertRedirect();
+
+    expect($user->ownedPharmacies()->count())->toBe(2);
+});
+
+test('being a member of another officine does not prevent creating one', function () {
+    $user = User::factory()->notOnboarded()->create();
+    Pharmacy::factory()->create()->members()->attach($user, ['role' => PharmacyRole::Member->value]);
+
+    $this->actingAs($user)
+        ->post(route('pharmacies.store'), ['name' => 'Ma Propre Officine'])
+        ->assertRedirect();
+
+    expect($user->ownedPharmacies()->pluck('name')->all())->toBe(['Ma Propre Officine']);
+});
+
+test('the pharmacies page offers creation only when it is allowed', function () {
+    $titulaire = User::factory()->create();
+
+    $this->actingAs($titulaire)
+        ->get(route('pharmacies.index'))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('canCreatePharmacy', false));
+
+    app(SettingsRepository::class)->set(SettingsRepository::MULTI_PHARMACY_OWNERSHIP, 1);
+
+    $this->actingAs($titulaire)
+        ->get(route('pharmacies.index'))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('canCreatePharmacy', true));
 });

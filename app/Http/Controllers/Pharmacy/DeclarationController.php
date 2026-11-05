@@ -15,6 +15,7 @@ use App\Models\DeclarationRevision;
 use App\Models\NilDeclaration;
 use App\Models\Pharmacy;
 use App\Services\Declarations\DeclarationCalendar;
+use App\Services\Declarations\DeclarationRange;
 use App\Services\Declarations\MonthlyDeclarationRun;
 use App\Services\Declarations\PenaltyCalculator;
 use App\Support\MonthLabel;
@@ -32,8 +33,10 @@ use Inertia\Response;
  */
 class DeclarationController extends Controller
 {
-    public function __construct(protected DeclarationCalendar $calendar)
-    {
+    public function __construct(
+        protected DeclarationCalendar $calendar,
+        protected DeclarationRange $range,
+    ) {
         //
     }
 
@@ -306,7 +309,7 @@ class DeclarationController extends Controller
      */
     protected function backToRound(int $year, int $month): RedirectResponse
     {
-        $isCurrentMonth = $year === now()->year && $month === now()->month;
+        $isCurrentMonth = (new Period($year, $month))->toOrdinal() === $this->range->current()->toOrdinal();
 
         return to_route('pharmacy.declare', $isCurrentMonth ? [] : [
             'year' => $year,
@@ -317,17 +320,25 @@ class DeclarationController extends Controller
     /**
      * The month being declared: the current one unless the officine picked
      * another to catch up on.
+     *
+     * « Current » is the most recent declarable month (DeclarationRange): before
+     * the admin's opening day, the previous one. A later month asked for in
+     * the query string falls back to it rather than showing a form that the
+     * save would refuse.
      */
     protected function period(Request $request): Period
     {
         $year = $request->integer('year');
         $month = $request->integer('month');
+        $current = $this->range->current();
 
         if ($year === 0 || $month < 1 || $month > 12) {
-            return new Period(now()->year, now()->month);
+            return $current;
         }
 
-        return new Period($year, $month);
+        $period = new Period($year, $month);
+
+        return $period->toOrdinal() > $current->toOrdinal() ? $current : $period;
     }
 
     /**

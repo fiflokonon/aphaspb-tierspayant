@@ -25,6 +25,7 @@ class DeclarationRangeController extends Controller
     {
         $this->settings->set(SettingsRepository::DECLARATION_FLOOR, $request->floor()->toOrdinal());
         $this->settings->set(SettingsRepository::CATCH_UP_MONTHS, $request->integer('catch_up_months'));
+        $this->settings->set(SettingsRepository::DECLARATION_OPENING_DAY, $request->integer('opening_day'));
 
         return back();
     }

@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\EvaluationCampaignController;
 use App\Http\Controllers\Admin\EvaluationSharingController;
 use App\Http\Controllers\Admin\InsurerManagementController;
 use App\Http\Controllers\Admin\InsurerSheetController;
+use App\Http\Controllers\Admin\MultiPharmacyOwnershipController;
 use App\Http\Controllers\Admin\NetworkExportController;
 use App\Http\Controllers\Admin\NetworkPenaltyLedgerController;
 use App\Http\Controllers\Admin\NetworkStatsController;
@@ -56,6 +57,7 @@ Route::middleware(['auth', 'can:manage-network'])
         // Fiches : un nom d'officine à côté d'un assureur qui lui doit de
         // l'argent, sans montant par officine (décision du 15/10/2026).
         Route::get('pharmacies/{pharmacy}', PharmacySheetController::class)->name('pharmacies.show');
+        Route::patch('settings/multi-pharmacy', MultiPharmacyOwnershipController::class)->name('settings.multi-pharmacy');
         // Seul écran réseau où un nom d'officine côtoie une donnée de
         // déclaration (complet / partiel / rien) : spec suivi des déclarations.
         Route::get('declarations-followup', DeclarationFollowUpController::class)->name('declarations-followup');

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Pharmacy;
 use App\Models\Region;
 use App\Services\Network\RegionScopes;
+use App\Services\Settings\SettingsRepository;
 use App\Support\PageSize;
 use App\Support\WhatsappNumber;
 use Illuminate\Http\Request;
@@ -34,7 +35,7 @@ class RegisteredPharmaciesController extends Controller
     /** The size the roll opens at, until the admin picks another. */
     protected const PER_PAGE = 50;
 
-    public function __invoke(Request $request, RegionScopes $regions): Response
+    public function __invoke(Request $request, RegionScopes $regions, SettingsRepository $settings): Response
     {
         $city = $request->string('city')->value() ?: null;
         // Une ville choisie prime sur les régions, comme sur les écrans réseau.
@@ -89,6 +90,7 @@ class RegisteredPharmaciesController extends Controller
                 'perPage' => $perPage,
             ],
             'pageSizes' => PageSize::OPTIONS,
+            'multiPharmacyOwnershipAllowed' => $settings->multiPharmacyOwnershipAllowed(),
         ]);
     }
 }

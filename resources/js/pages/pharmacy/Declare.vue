@@ -269,6 +269,7 @@ function declareNil(): void {
             period_month: props.period.month,
         },
         {
+            preserveState: 'errors',
             onStart: () => (nilProcessing.value = true),
             onFinish: () => (nilProcessing.value = false),
         },
@@ -281,6 +282,7 @@ function withdrawNil(): void {
     }
 
     router.delete(props.nilDeclaration.destroyUrl, {
+        preserveState: 'errors',
         onStart: () => (nilProcessing.value = true),
         onFinish: () => (nilProcessing.value = false),
     });
@@ -376,9 +378,19 @@ const officine = computed(() => {
                 ></div>
             </div>
 
+            <!--
+                Le serveur renvoie sur l'assureur suivant, donc sur ce même
+                composant. Inertia garde l'état après un POST : les montants,
+                versements et note saisis pour l'assureur précédent restaient
+                dans le formulaire. L'état ne survit qu'à un refus de
+                validation, pour ne rien faire ressaisir. <Form> n'a pas de
+                prop preserveState : elle passe par `options`, un attribut
+                preserve-state serait ignoré en silence.
+            -->
             <Form
                 action="/pharmacy/declare"
                 method="post"
+                :options="{ preserveState: 'errors' }"
                 class="declare-form"
                 #default="{ errors, processing }"
             >

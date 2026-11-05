@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Form, Head, Link, router } from '@inertiajs/vue3';
 import { ref } from 'vue';
+import CityRegionFields from '@/components/aphaspb/CityRegionFields.vue';
 import DataTable from '@/components/aphaspb/DataTable.vue';
 import DataTableRow from '@/components/aphaspb/DataTableRow.vue';
 import FormField from '@/components/aphaspb/FormField.vue';
@@ -30,6 +31,7 @@ import type {
 
 type Props = {
     pharmacy: Pharmacy;
+    cities: { name: string; region: string | null }[];
     members: PharmacyMember[];
     invitations: PharmacyInvitation[];
     permissions: PharmacyPermissions;
@@ -91,7 +93,8 @@ const confirmCancelInvitation = (invitation: PharmacyInvitation) => {
     >
         <div class="text-[12.5px] font-bold text-ink">Officine</div>
         <p class="mt-1 text-[13px]/[1.4] text-ink/[0.45]">
-            Le nom affiché à vos membres et dans vos déclarations.
+            Le nom, la ville et le contact de l'officine, tels que le réseau les
+            voit.
         </p>
 
         <Form
@@ -108,6 +111,12 @@ const confirmCancelInvitation = (invitation: PharmacyInvitation) => {
                     placeholder="Pharmacie Le Bon Secours"
                 />
             </FormField>
+
+            <CityRegionFields
+                :cities="cities"
+                :initial-city="pharmacy.city ?? null"
+                :error="errors.city"
+            />
 
             <FormField
                 label="WHATSAPP DE CONTACT"

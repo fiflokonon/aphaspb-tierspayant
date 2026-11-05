@@ -8,7 +8,12 @@ use App\Notifications\Declarations\OverduePaymentsDigest;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 
-beforeEach(fn () => useJoomlaTestKeys());
+beforeEach(function () {
+    useJoomlaTestKeys();
+    // Les invitations de membres sont éteintes par défaut ; les cas qui les
+    // montrent couvrent leur fonctionnement une fois rallumées.
+    config(['app.member_invitations' => true]);
+});
 
 /**
  * Une notification de retard déjà enregistrée, sans passer par l'envoi.

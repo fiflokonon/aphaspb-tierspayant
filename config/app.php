@@ -118,6 +118,19 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | Member Invitations
+    |--------------------------------------------------------------------------
+    |
+    | Inviter des membres dans une officine est hors périmètre pour l'instant :
+    | l'invité doit déjà avoir un compte Joomla dans le bon groupe, et rien ne
+    | le crée. Éteint, ni l'envoi ni la réception ne sont proposés.
+    |
+    */
+
+    'member_invitations' => (bool) env('MEMBER_INVITATIONS_ENABLED', false),
+
     'maintenance' => [
         'driver' => env('APP_MAINTENANCE_DRIVER', 'file'),
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
