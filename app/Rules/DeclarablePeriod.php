@@ -52,7 +52,11 @@ class DeclarablePeriod implements ValidationRule
         $declared = (new Period($year, $month))->toOrdinal();
 
         if ($declared > $range->current()->toOrdinal()) {
-            $fail('Une période future ne peut pas être déclarée.');
+            // Le mois calendaire pas encore ouvert n'est pas « futur » aux
+            // yeux de l'officine : lui dire quand il s'ouvre.
+            $fail($declared === now()->year * 12 + now()->month
+                ? 'Ce mois ne peut être déclaré qu’à partir du '.$range->opensOn(new Period($year, $month))->day.' '.mb_strtolower(MonthLabel::long($month, $year)).'.'
+                : 'Une période future ne peut pas être déclarée.');
 
             return;
         }

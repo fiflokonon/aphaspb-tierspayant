@@ -47,6 +47,25 @@ class City extends Model
     }
 
     /**
+     * The communes a city field offers, each with its pharmaceutical region.
+     *
+     * The region travels with each commune so a form can show it the moment
+     * a city is picked, without a round trip. Shared by the onboarding and
+     * the officine's edit screen.
+     *
+     * @return list<array{name: string, region: string|null}>
+     */
+    public static function choices(): array
+    {
+        return array_values(self::query()
+            ->with('region:id,name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'region_id'])
+            ->map(fn (City $city) => ['name' => $city->name, 'region' => $city->region?->name])
+            ->all());
+    }
+
+    /**
      * Get the pharmaceutical region this commune belongs to, if any.
      *
      * @return BelongsTo<Region, $this>

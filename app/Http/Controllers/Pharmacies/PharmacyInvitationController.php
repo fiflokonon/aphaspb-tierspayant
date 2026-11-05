@@ -60,6 +60,8 @@ class PharmacyInvitationController extends Controller
      */
     public function accept(RespondToPharmacyInvitationRequest $request, PharmacyInvitation $invitation): RedirectResponse
     {
+        abort_unless(PharmacyInvitation::enabled(), 404);
+
         $user = $request->user();
 
         DB::transaction(function () use ($user, $invitation) {
@@ -85,6 +87,8 @@ class PharmacyInvitationController extends Controller
      */
     public function decline(RespondToPharmacyInvitationRequest $request, PharmacyInvitation $invitation): RedirectResponse
     {
+        abort_unless(PharmacyInvitation::enabled(), 404);
+
         $invitation->delete();
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Invitation declined.')]);

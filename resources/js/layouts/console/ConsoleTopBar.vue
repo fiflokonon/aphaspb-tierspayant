@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Activity, ShieldCheck } from '@lucide/vue';
+import { Activity } from '@lucide/vue';
 import type { ConsoleAccount } from '@/types/console';
 import ConsoleAccountMenu from './ConsoleAccountMenu.vue';
 import ConsoleBell from './ConsoleBell.vue';
+import ConsoleSpaceChip from './ConsoleSpaceChip.vue';
 
 defineProps<{
     count: number;
@@ -25,14 +26,7 @@ defineProps<{
 
             <span class="topbar-divider"></span>
 
-            <!-- <ConsoleSpaceChip /> -->
-
-            <div class="topbar-status">
-                <span class="status-icon"
-                    ><ShieldCheck class="size-[14px]"
-                /></span>
-                <span>Service opérationnel</span>
-            </div>
+            <ConsoleSpaceChip />
         </div>
 
         <div class="topbar-actions">
@@ -146,31 +140,15 @@ defineProps<{
     margin: 0 3px;
 }
 
-.topbar-status,
 .topbar-network {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    padding: 0 4px;
     white-space: nowrap;
-    color: var(--rv-617a73);
+    color: var(--rv-71857f);
     font-size: 11.5px;
     font-weight: 650;
-}
-
-.topbar-status {
-    padding: 8px 10px;
-    border-radius: 10px;
-    background: rgb(255 255 255 / 0.68);
-    border: 1px solid var(--rv-274f49-a07);
-}
-
-.status-icon {
-    color: var(--rv-2b8c7b);
-    display: inline-flex;
-}
-.topbar-network {
-    padding: 0 4px;
-    color: var(--rv-71857f);
 }
 .topbar-network svg {
     color: var(--rv-2b8c7b);

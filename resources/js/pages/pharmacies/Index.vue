@@ -9,7 +9,7 @@ import ConsoleHeader from '@/layouts/console/ConsoleHeader.vue';
 import { edit } from '@/routes/pharmacies';
 import type { Pharmacy } from '@/types';
 
-defineProps<{ pharmacies: Pharmacy[] }>();
+defineProps<{ pharmacies: Pharmacy[]; canCreatePharmacy: boolean }>();
 
 const TEMPLATE = '2fr 1fr 1.2fr';
 const COLUMNS = ['OFFICINE', 'RÔLE', 'ACTIONS'];
@@ -29,7 +29,12 @@ const openLeavePharmacyDialog = (pharmacy: Pharmacy) => {
     <Head title="Mes officines" />
 
     <ConsoleHeader eyebrow="MON COMPTE" title="Mes officines">
-        <template #action>
+        <!--
+            Une seule officine par titulaire tant que l'administration n'a pas
+            ouvert le mode multi-officine : le serveur refuse la création
+            (PharmacyPolicy::create), le bouton n'est donc pas proposé.
+        -->
+        <template v-if="canCreatePharmacy" #action>
             <CreatePharmacyModal>
                 <button
                     type="button"

@@ -157,6 +157,32 @@ test('the shell carries the officine the session is on', function () {
         );
 });
 
+test('the shell links the owner to the officine edit screen', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('pharmacy.history'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('console.account.pharmacy.editHref', route('pharmacies.edit', $user->currentPharmacy, absolute: false)),
+        );
+});
+
+test('the shell offers no edit link to a member who cannot edit the officine', function () {
+    $pharmacy = User::factory()->create()->currentPharmacy;
+    $member = User::factory()->create();
+    $pharmacy->members()->attach($member, ['role' => PharmacyRole::Member->value]);
+    $member->switchPharmacy($pharmacy);
+
+    $this->actingAs($member)
+        ->get(route('pharmacy.history'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('console.account.pharmacy.name', $pharmacy->name)
+            ->where('console.account.pharmacy.editHref', null),
+        );
+});
+
 test('an admin has no officine in the shell', function () {
     // Un compte réseau porte pourtant une officine courante en base : c'est
     // l'espace qui décide, pas la relation. Sinon l'en-tête admin afficherait

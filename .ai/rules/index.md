@@ -25,6 +25,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | resources/js/pages/pharmacy/** | .ai/rules/pages-pharmacy.md |
 | resources/js/pages/** | .ai/rules/pages.md |
 | app/Http/Requests/Pharmacy/SaveDeclarationRequest.php | .ai/rules/pharmacy.md |
+| app/Policies/** | .ai/rules/policies.md |
 | routes/web.php | .ai/rules/routes.md |
 | app/Services/Declarations/** | .ai/rules/services-declarations.md |
 | app/Services/Pharmacy/** | .ai/rules/services-pharmacy.md |

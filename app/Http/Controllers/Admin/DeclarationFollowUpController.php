@@ -90,6 +90,8 @@ class DeclarationFollowUpController extends Controller
                 'floorLabel' => MonthLabel::long($this->range->floor()->month, $this->range->floor()->year),
                 'catchUpMonths' => $this->range->catchUpMonths(),
                 'maxCatchUpMonths' => DeclarationRange::MAX_CATCH_UP_MONTHS,
+                'openingDay' => $this->range->openingDay(),
+                'maxOpeningDay' => DeclarationRange::MAX_OPENING_DAY,
             ],
         ]);
     }

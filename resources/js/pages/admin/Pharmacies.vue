@@ -8,6 +8,7 @@ import FilterSelect from '@/components/aphaspb/FilterSelect.vue';
 import Pagination from '@/components/aphaspb/Pagination.vue';
 import RegionFilter from '@/components/aphaspb/RegionFilter.vue';
 import { useScopeFilter } from '@/composables/useScopeFilter';
+import { multiPharmacy } from '@/routes/admin/settings';
 
 type Row = {
     id: number;
@@ -40,6 +41,7 @@ const props = defineProps<{
         perPage: number;
     };
     pageSizes: number[];
+    multiPharmacyOwnershipAllowed: boolean;
 }>();
 
 const TEMPLATE = '2fr 1.1fr 1.3fr 1.1fr';
@@ -84,6 +86,14 @@ watch([city, regions, search, perPage], () => {
     clearTimeout(timer);
     timer = setTimeout(() => reload(1), 250);
 });
+
+function toggleMultiPharmacyOwnership(): void {
+    router.patch(
+        multiPharmacy.url(),
+        { allowed: !props.multiPharmacyOwnershipAllowed },
+        { preserveScroll: true },
+    );
+}
 
 const footer = computed(
     () =>
@@ -189,6 +199,34 @@ const footer = computed(
              CONTENU
         ====================================================== -->
         <div class="pharmacies-body">
+            <section
+                class="flex flex-col gap-3 rounded-[var(--radius-card)] bg-card p-5 shadow-[var(--surface-shadow)]"
+                data-test="multi-pharmacy-setting"
+            >
+                <h2 class="text-[15px] font-bold text-ink">
+                    Officines par titulaire
+                </h2>
+                <p class="text-[13px]/[1.5] text-ink/60">
+                    {{
+                        multiPharmacyOwnershipAllowed
+                            ? 'Mode multi-officine : un titulaire peut créer plusieurs officines.'
+                            : 'Une seule officine par titulaire. Un titulaire qui en possède déjà plusieurs les conserve.'
+                    }}
+                </p>
+                <button
+                    type="button"
+                    data-test="multi-pharmacy-toggle"
+                    class="h-[38px] self-start rounded-[10px] border border-ink/[0.13] px-4 text-[12.5px] font-semibold text-ink/75"
+                    @click="toggleMultiPharmacyOwnership"
+                >
+                    {{
+                        multiPharmacyOwnershipAllowed
+                            ? 'Revenir à une officine par titulaire'
+                            : 'Autoriser plusieurs officines par titulaire'
+                    }}
+                </button>
+            </section>
+
             <!-- =================================================
                  TABLEAU
             ================================================== -->

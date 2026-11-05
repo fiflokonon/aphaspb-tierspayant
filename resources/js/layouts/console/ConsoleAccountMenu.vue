@@ -9,12 +9,13 @@
  * compte.
  */
 import { Link } from '@inertiajs/vue3';
-import { ChevronDown } from '@lucide/vue';
+import { ChevronDown, Store } from '@lucide/vue';
 import LogoutLink from '@/components/aphaspb/LogoutLink.vue';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
     DropdownMenu,
     DropdownMenuContent,
+    DropdownMenuItem,
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
@@ -93,6 +94,29 @@ defineProps<{ account: ConsoleAccount }>();
                 >
                     <span class="truncate">{{ pharmacy.name }}</span>
                 </Link>
+            </template>
+
+            <template v-if="account.pharmacy?.editHref">
+                <DropdownMenuSeparator />
+
+                <!--
+                    Dans un DropdownMenuItem : la coquille persiste d'une page
+                    à l'autre, et un simple lien laissait le menu ouvert sur
+                    l'écran d'arrivée.
+                -->
+                <DropdownMenuItem as-child>
+                    <Link
+                        :href="account.pharmacy.editHref"
+                        data-test="edit-pharmacy-link"
+                        class="flex min-h-[40px] w-full items-center gap-2 rounded-md px-2 text-[12px] font-medium text-ink/[0.62] transition-colors hover:bg-ink/[0.05]"
+                    >
+                        <Store
+                            class="size-[15px] shrink-0"
+                            aria-hidden="true"
+                        />
+                        <span class="truncate">Informations de l’officine</span>
+                    </Link>
+                </DropdownMenuItem>
             </template>
 
             <DropdownMenuSeparator />

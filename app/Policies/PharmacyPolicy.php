@@ -4,10 +4,17 @@ namespace App\Policies;
 
 use App\Enums\PharmacyPermission;
 use App\Models\Pharmacy;
+use App\Models\PharmacyInvitation;
 use App\Models\User;
+use App\Services\Settings\SettingsRepository;
 
 class PharmacyPolicy
 {
+    public function __construct(protected SettingsRepository $settings)
+    {
+        //
+    }
+
     /**
      * Determine whether the user can view any models.
      */
@@ -25,11 +32,16 @@ class PharmacyPolicy
     }
 
     /**
-     * Determine whether the user can create models.
+     * Determine whether the user can create a pharmacy, of which they become
+     * the titulaire.
+     *
+     * One officine per titulaire unless the admin opens multi-officine mode.
+     * Being a member of other officines does not count: only ownership does.
      */
     public function create(User $user): bool
     {
-        return true;
+        return $this->settings->multiPharmacyOwnershipAllowed()
+            || $user->ownedPharmacies()->doesntExist();
     }
 
     /**
@@ -78,7 +90,8 @@ class PharmacyPolicy
      */
     public function inviteMember(User $user, Pharmacy $pharmacy): bool
     {
-        return $user->hasPharmacyPermission($pharmacy, PharmacyPermission::CreateInvitation);
+        return PharmacyInvitation::enabled()
+            && $user->hasPharmacyPermission($pharmacy, PharmacyPermission::CreateInvitation);
     }
 
     /**
@@ -86,7 +99,8 @@ class PharmacyPolicy
      */
     public function cancelInvitation(User $user, Pharmacy $pharmacy): bool
     {
-        return $user->hasPharmacyPermission($pharmacy, PharmacyPermission::CancelInvitation);
+        return PharmacyInvitation::enabled()
+            && $user->hasPharmacyPermission($pharmacy, PharmacyPermission::CancelInvitation);
     }
 
     /**

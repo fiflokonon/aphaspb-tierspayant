@@ -26,6 +26,11 @@ class SettingsRepository
 
     public const CATCH_UP_MONTHS = 'catch_up_months_before_signup';
 
+    public const MULTI_PHARMACY_OWNERSHIP = 'multi_pharmacy_ownership';
+
+    /** Le jour du mois à partir duquel ce mois devient déclarable. */
+    public const DECLARATION_OPENING_DAY = 'declaration_opening_day';
+
     /**
      * Where the floor stands until the admin moves it, in months back.
      *
@@ -53,6 +58,8 @@ class SettingsRepository
         self::ANONYMITY_MIN_PHARMACIES => 5,
         self::EVALUATION_RESULTS_SHARED => 0,
         self::CATCH_UP_MONTHS => 3,
+        self::MULTI_PHARMACY_OWNERSHIP => 0,
+        self::DECLARATION_OPENING_DAY => 1,
     ];
 
     /**
@@ -109,6 +116,29 @@ class SettingsRepository
     public function catchUpMonthsBeforeSignup(): int
     {
         return $this->integer(self::CATCH_UP_MONTHS);
+    }
+
+    /**
+     * Whether a titulaire may own more than one officine.
+     *
+     * Off until the admin decides otherwise (décision du 05/11/2026) : one
+     * officine per titulaire. Only new creations are refused — a titulaire who
+     * already owns several keeps them.
+     */
+    public function multiPharmacyOwnershipAllowed(): bool
+    {
+        return $this->integer(self::MULTI_PHARMACY_OWNERSHIP) === 1;
+    }
+
+    /**
+     * The day of the month from which that month may be declared.
+     *
+     * 1 by default: the month in progress is declarable from its first day,
+     * as it always was.
+     */
+    public function declarationOpeningDay(): int
+    {
+        return $this->integer(self::DECLARATION_OPENING_DAY);
     }
 
     public function set(string $key, int|string $value): void

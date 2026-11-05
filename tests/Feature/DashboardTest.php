@@ -8,7 +8,12 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 // The dashboard is gated by the declare-payments ability, which reads the
 // Joomla group ids from configuration.
-beforeEach(fn () => useJoomlaTestKeys());
+beforeEach(function () {
+    useJoomlaTestKeys();
+    // Les invitations de membres sont éteintes par défaut ; les cas qui les
+    // montrent couvrent leur fonctionnement une fois rallumées.
+    config(['app.member_invitations' => true]);
+});
 
 test('guests are redirected to the login page', function () {
     $user = User::factory()->create();

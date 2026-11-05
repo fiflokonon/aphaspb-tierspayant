@@ -8,6 +8,10 @@ use App\Notifications\Pharmacies\PharmacyInvitation as PharmacyInvitationNotific
 use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Notification;
 
+// Hors périmètre, donc éteinte par défaut : ces tests couvrent son
+// fonctionnement le jour où elle est rallumée.
+beforeEach(fn () => config(['app.member_invitations' => true]));
+
 test('pharmacy invitations can be created', function () {
     Notification::fake();
 

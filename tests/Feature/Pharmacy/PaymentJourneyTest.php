@@ -248,6 +248,7 @@ test('the dashboard query count does not grow with the overdue invoices', functi
     // Le premier accès fige le plancher en base : un coût unique, pas un N+1.
     app(DeclarationRange::class)->floor();
     app(DeclarationRange::class)->catchUpMonths();
+    app(DeclarationRange::class)->openingDay();
 
     DB::enableQueryLog();
     $this->actingAs($user)->get(dashboardUrlFor($user))->assertOk();

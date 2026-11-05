@@ -16,6 +16,8 @@ export type ConsoleSwitchablePharmacy = {
 export type ConsoleCurrentPharmacy = {
     name: string;
     city: string | null;
+    /** L'écran de modification de l'officine ; null sans le droit de la modifier. */
+    editHref: string | null;
 };
 
 export type ConsoleAccount = {

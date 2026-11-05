@@ -8,6 +8,7 @@ use App\Enums\PharmacyPermission;
 use App\Enums\PharmacyRole;
 use App\Models\Membership;
 use App\Models\Pharmacy;
+use App\Models\PharmacyInvitation;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -182,8 +183,8 @@ trait HasPharmacies
             canAddMember: $role?->hasPermission(PharmacyPermission::AddMember) ?? false,
             canUpdateMember: $role?->hasPermission(PharmacyPermission::UpdateMember) ?? false,
             canRemoveMember: $role?->hasPermission(PharmacyPermission::RemoveMember) ?? false,
-            canCreateInvitation: $role?->hasPermission(PharmacyPermission::CreateInvitation) ?? false,
-            canCancelInvitation: $role?->hasPermission(PharmacyPermission::CancelInvitation) ?? false,
+            canCreateInvitation: PharmacyInvitation::enabled() && ($role?->hasPermission(PharmacyPermission::CreateInvitation) ?? false),
+            canCancelInvitation: PharmacyInvitation::enabled() && ($role?->hasPermission(PharmacyPermission::CancelInvitation) ?? false),
         );
     }
 

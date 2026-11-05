@@ -330,11 +330,7 @@ class PaymentJourneyController extends Controller
         // Collection::values()->all() yields a list.
         return array_values(PharmacyInvitation::query()
             ->with(['inviter', 'pharmacy'])
-            ->whereRaw('LOWER(email) = ?', [strtolower($request->user()->email)])
-            ->whereNull('accepted_at')
-            ->where(fn ($query) => $query
-                ->whereNull('expires_at')
-                ->orWhere('expires_at', '>=', now()))
+            ->pendingForEmail($request->user()->email)
             ->latest()
             ->get()
             ->map(fn (PharmacyInvitation $invitation) => [

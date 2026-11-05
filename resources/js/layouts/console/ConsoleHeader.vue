@@ -73,7 +73,12 @@ defineProps<{
     color: var(--officine);
 }
 
-.header-space {
+/*
+  Deux classes, pour l'emporter sur `.space-chip` sans dépendre de l'ordre
+  d'injection des feuilles scoped : la puce du bandeau supérieur prend le
+  relais à partir de lg.
+*/
+.header-band > .header-space {
     display: none;
 }
 
@@ -131,7 +136,7 @@ defineProps<{
     .header-eyebrow {
         color: var(--rv-8ed9cc);
     }
-    .header-space {
+    .header-band > .header-space {
         display: inline-flex;
         margin-bottom: 8px;
     }
