@@ -6,6 +6,7 @@ use App\Models\Insurer;
 use App\Models\Pharmacy;
 use App\Models\Region;
 use App\Models\User;
+use App\Services\Settings\SettingsRepository;
 use Carbon\CarbonImmutable;
 use Inertia\Testing\AssertableInertia;
 
@@ -71,6 +72,19 @@ test('a forged or current month falls back to last month', function (string $mon
     $this->actingAs($this->admin)->get(route('admin.declarations-followup', ['month' => $month]))
         ->assertInertia(fn (AssertableInertia $page) => $page->where('month', '2026-08'));
 })->with(['abc', '2020-01', '2026-09', '2026-13']);
+
+test('before the opening day the month still being declared is not offered', function () {
+    // Le 27 septembre avec une ouverture au 28 : août est encore le mois
+    // qu'on déclare, l'officine n'est pas en retard pour lui.
+    app(SettingsRepository::class)->set(SettingsRepository::DECLARATION_OPENING_DAY, 28);
+    $this->travelTo(CarbonImmutable::create(2026, 9, 27));
+
+    $this->actingAs($this->admin)
+        ->get(route('admin.declarations-followup'))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('months.0.value', '2026-07')
+            ->where('month', '2026-07'));
+});
 
 test('the month list offers the twelve finished months only', function () {
     $this->actingAs($this->admin)->get(route('admin.declarations-followup'))

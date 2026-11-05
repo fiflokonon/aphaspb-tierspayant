@@ -97,8 +97,14 @@ class DeclarationFollowUpController extends Controller
     }
 
     /**
-     * Les douze mois terminés, du plus récent au plus ancien, sans descendre
-     * sous le plancher : rien n'y est réclamé.
+     * Les douze mois réclamables, du plus récent au plus ancien, sans
+     * descendre sous le plancher : rien n'y est réclamé.
+     *
+     * Réclamable = antérieur au mois en cours de déclaration
+     * (DeclarationRange::current()), comme sur le tableau de bord de
+     * l'officine. Avant le jour d'ouverture, le mois précédent est encore
+     * celui qu'on déclare : il n'est pas proposé ici, sans quoi l'admin
+     * relancerait une officine que son propre écran ne dit pas en retard.
      *
      * Le mois en cours en dernier recours, quand le plancher vient d'être
      * posé sur lui : l'écran a toujours un mois à montrer.
@@ -107,13 +113,13 @@ class DeclarationFollowUpController extends Controller
      */
     protected function months(): array
     {
-        $start = now()->startOfMonth();
+        $current = $this->range->current()->toOrdinal();
         $floor = $this->range->floor()->toOrdinal();
 
-        $months = array_values(array_filter(array_map(fn (int $back): Period => new Period(
-            $start->subMonths($back)->year,
-            $start->subMonths($back)->month,
-        ), range(1, 12)), fn (Period $one): bool => $one->toOrdinal() >= $floor));
+        $months = array_values(array_filter(array_map(
+            fn (int $back): Period => Period::fromOrdinal($current - $back),
+            range(1, 12),
+        ), fn (Period $one): bool => $one->toOrdinal() >= $floor));
 
         return $months === [] ? [$this->range->current()] : $months;
     }
