@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Enums\PeriodHalf;
+
 /**
  * Les noms de mois français, écrits une fois.
  *
@@ -24,15 +26,25 @@ class MonthLabel
         'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE',
     ];
 
-    /** « Août 26 » */
-    public static function short(int $month, int $year): string
+    /** « Août 26 », « Août 26 · 1ʳᵉ quinzaine » */
+    public static function short(int $month, int $year, PeriodHalf $half = PeriodHalf::Whole): string
     {
-        return self::SHORT[$month].' '.substr((string) $year, 2);
+        return self::withHalf(self::SHORT[$month].' '.substr((string) $year, 2), $half);
     }
 
     /** « AOÛT 2026 » */
     public static function long(int $month, int $year): string
     {
         return self::LONG[$month].' '.$year;
+    }
+
+    /**
+     * Name the fortnight after the month, for an insurer billed twice a month.
+     */
+    public static function withHalf(string $label, PeriodHalf $half): string
+    {
+        $suffix = $half->label();
+
+        return $suffix === null ? $label : $label.' · '.$suffix;
     }
 }

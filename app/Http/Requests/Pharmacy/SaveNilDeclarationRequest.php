@@ -2,12 +2,15 @@
 
 namespace App\Http\Requests\Pharmacy;
 
+use App\Enums\PeriodHalf;
+use App\Http\Requests\Concerns\ValidatesPeriodHalf;
 use App\Models\Declaration;
 use App\Rules\DeclarablePeriod;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Enum;
 use Illuminate\Validation\Rules\Exists;
 
 /**
@@ -18,10 +21,12 @@ use Illuminate\Validation\Rules\Exists;
  */
 class SaveNilDeclarationRequest extends FormRequest
 {
+    use ValidatesPeriodHalf;
+
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array<string, array<int, ValidationRule|Exists|string>>
+     * @return array<string, array<int, ValidationRule|Exists|Enum|string>>
      */
     public function rules(): array
     {
@@ -37,6 +42,8 @@ class SaveNilDeclarationRequest extends FormRequest
             'period_year' => ['required', 'integer'],
             'period_month' => ['required', 'integer'],
             'period' => [new DeclarablePeriod],
+            // Avec un assureur seulement ; sans, toutes les quinzaines restantes.
+            'period_half' => ['nullable', Rule::enum(PeriodHalf::class)],
         ];
     }
 
@@ -64,15 +71,24 @@ class SaveNilDeclarationRequest extends FormRequest
                 return;
             }
 
+            $this->validatePeriodHalf($validator);
+
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
             $declared = Declaration::query()
                 ->where('pharmacy_id', $this->user()->current_pharmacy_id)
                 ->where('insurer_id', $this->integer('insurer_id'))
                 ->where('period_year', $this->integer('period_year'))
                 ->where('period_month', $this->integer('period_month'))
+                ->where('period_half', $this->periodHalf())
                 ->exists();
 
             if ($declared) {
-                $validator->errors()->add('insurer_id', 'Une facture est déjà déclarée pour cet assureur ce mois-ci.');
+                $validator->errors()->add('insurer_id', $this->periodHalf() === PeriodHalf::Whole
+                    ? 'Une facture est déjà déclarée pour cet assureur ce mois-ci.'
+                    : 'Une facture est déjà déclarée pour cet assureur sur cette quinzaine.');
             }
         });
     }

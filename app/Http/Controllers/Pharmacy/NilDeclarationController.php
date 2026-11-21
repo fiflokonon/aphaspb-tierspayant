@@ -31,6 +31,8 @@ class NilDeclarationController extends Controller
             $month,
             $request->user(),
             $insurerId === 0 ? null : $insurerId,
+            // Sans assureur, toutes les quinzaines encore ouvertes du mois.
+            $insurerId === 0 ? null : $request->periodHalf(),
         );
 
         Inertia::flash('toast', [
@@ -63,6 +65,7 @@ class NilDeclarationController extends Controller
             'year' => $nilDeclaration->period_year,
             'month' => $nilDeclaration->period_month,
             'insurer' => $nilDeclaration->insurer_id,
+            ...$nilDeclaration->period_half->query(),
         ]);
     }
 }

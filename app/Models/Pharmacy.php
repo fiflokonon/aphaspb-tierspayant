@@ -147,11 +147,14 @@ class Pharmacy extends Model
     /**
      * Get the insurers this pharmacy works with.
      *
+     * The pivot carries the billing rhythm: `fortnightly` when the officine
+     * invoices that insurer twice a month (App\Enums\PeriodHalf).
+     *
      * @return BelongsToMany<Insurer, $this>
      */
     public function insurers(): BelongsToMany
     {
-        return $this->belongsToMany(Insurer::class);
+        return $this->belongsToMany(Insurer::class)->withPivot('fortnightly');
     }
 
     /**

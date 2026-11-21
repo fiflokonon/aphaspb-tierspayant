@@ -15,9 +15,21 @@ type Insurer = {
 const props = defineProps<{
     insurers: Insurer[];
     selected: number[];
+    fortnightly: number[];
 }>();
 
 const selected = ref<number[]>([...props.selected]);
+const fortnightly = ref<number[]>([...props.fortnightly]);
+
+/**
+ * Les assureurs cochés, pour choisir le rythme de facturation de chacun.
+ *
+ * Un assureur facturé par quinzaine se déclare deux fois par mois : une
+ * facture par quinzaine, chacune avec son dépôt, ses versements et sa pénalité.
+ */
+const ticked = computed(() =>
+    props.insurers.filter((insurer) => selected.value.includes(insurer.id)),
+);
 const other = ref('');
 
 const count = computed(
@@ -104,6 +116,29 @@ const losing = computed(() =>
                         </template>
                     </InsurerChecklist>
                 </div>
+
+                <fieldset v-if="ticked.length > 0" class="rhythm">
+                    <legend class="rhythm-label">Rythme de facturation</legend>
+
+                    <p class="rhythm-hint">
+                        Cochez les assureurs que vous facturez par quinzaine :
+                        vous déclarerez alors deux factures par mois pour eux.
+                    </p>
+
+                    <label
+                        v-for="insurer in ticked"
+                        :key="insurer.id"
+                        class="rhythm-option"
+                    >
+                        <input
+                            v-model="fortnightly"
+                            type="checkbox"
+                            name="fortnightly[]"
+                            :value="insurer.id"
+                        />
+                        <span>{{ insurer.name }} · par quinzaine</span>
+                    </label>
+                </fieldset>
 
                 <div v-if="withHistory.length > 0" class="history-links">
                     <span class="history-links-label">
@@ -205,6 +240,40 @@ const losing = computed(() =>
 
     letter-spacing: -0.025em;
 }
+.rhythm {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin: 14px 10px 0;
+    padding: 0;
+    border: 0;
+}
+
+.rhythm-label {
+    margin-bottom: 4px;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    opacity: 0.5;
+}
+
+.rhythm-hint {
+    flex-basis: 100%;
+    color: color-mix(in srgb, var(--ink) 55%, transparent);
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+.rhythm-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
 .history-links {
     display: flex;
     flex-wrap: wrap;
