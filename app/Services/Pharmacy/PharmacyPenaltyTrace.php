@@ -4,6 +4,7 @@ namespace App\Services\Pharmacy;
 
 use App\Enums\DeclarationStatus;
 use App\Enums\PenaltySettlement;
+use App\Enums\PeriodHalf;
 use App\Models\Insurer;
 use App\Models\Pharmacy;
 use App\Services\Declarations\PenaltyCalculator;
@@ -58,7 +59,7 @@ class PharmacyPenaltyTrace
             ->where('status', '!=', DeclarationStatus::Rejected->value)
             ->orderBy('invoice_deposited_on')
             ->get([
-                'id', 'insurer_id', 'period_year', 'period_month', 'amount_invoiced', 'amount_received',
+                'id', 'insurer_id', 'period_year', 'period_month', 'period_half', 'amount_invoiced', 'amount_received',
                 'invoice_deposited_on', 'paid_on', 'penalty_settlement', 'penalty_settled_amount', 'penalty_settled_on',
             ]);
 
@@ -184,7 +185,7 @@ class PharmacyPenaltyTrace
         return [
             'id' => (int) $declaration->id,
             'period' => sprintf('%04d-%02d', (int) $declaration->period_year, (int) $declaration->period_month),
-            'periodLabel' => MonthLabel::short((int) $declaration->period_month, (int) $declaration->period_year),
+            'periodLabel' => MonthLabel::short((int) $declaration->period_month, (int) $declaration->period_year, PeriodHalf::from((int) $declaration->period_half)),
             'amountInvoiced' => $invoiced,
             'amountReceived' => $received,
             'depositedOn' => $this->label($depositedDay),

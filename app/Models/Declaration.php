@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\DeclarationStatus;
 use App\Enums\PenaltySettlement;
+use App\Enums\PeriodHalf;
 use Carbon\CarbonImmutable;
 use Database\Factories\DeclarationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -23,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property int $insurer_id
  * @property int $period_year
  * @property int $period_month
+ * @property PeriodHalf $period_half
  * @property int $amount_invoiced
  * @property int $amount_received
  * @property DeclarationStatus $status
@@ -48,6 +50,7 @@ use Illuminate\Support\Carbon;
     'insurer_id',
     'period_year',
     'period_month',
+    'period_half',
     'amount_invoiced',
     'amount_received',
     'status',
@@ -75,6 +78,9 @@ class Declaration extends Model
      */
     protected $attributes = [
         'amount_received' => 0,
+        // Mois entier, sauf facture par quinzaine (PeriodHalf). Posé ici et
+        // pas seulement en base, pour qu'une instance neuve le porte déjà.
+        'period_half' => 0,
     ];
 
     /**
@@ -102,6 +108,7 @@ class Declaration extends Model
     {
         return [
             'status' => DeclarationStatus::class,
+            'period_half' => PeriodHalf::class,
             'is_status_manual' => 'boolean',
             'invoice_deposited_on' => 'immutable_date',
             'paid_on' => 'immutable_date',

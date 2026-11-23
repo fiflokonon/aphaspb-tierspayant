@@ -143,6 +143,6 @@ class SettlePenalty
 
     protected function month(Declaration $declaration): string
     {
-        return MonthLabel::short($declaration->period_month, $declaration->period_year);
+        return MonthLabel::short($declaration->period_month, $declaration->period_year, $declaration->period_half);
     }
 }

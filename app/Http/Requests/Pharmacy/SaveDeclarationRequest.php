@@ -3,6 +3,8 @@
 namespace App\Http\Requests\Pharmacy;
 
 use App\Enums\DeclarationStatus;
+use App\Enums\PeriodHalf;
+use App\Http\Requests\Concerns\ValidatesPeriodHalf;
 use App\Models\Declaration;
 use App\Rules\DeclarablePeriod;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -14,6 +16,8 @@ use Illuminate\Validation\Rules\RequiredIf;
 
 class SaveDeclarationRequest extends FormRequest
 {
+    use ValidatesPeriodHalf;
+
     /**
      * Memoized: read by a rule closure, by the after() hook and by the
      * controller, for one query.
@@ -43,6 +47,8 @@ class SaveDeclarationRequest extends FormRequest
             'period_year' => ['required', 'integer'],
             'period_month' => ['required', 'integer'],
             'period' => [new DeclarablePeriod],
+            // Absent = mois entier (ValidatesPeriodHalf).
+            'period_half' => ['nullable', Rule::enum(PeriodHalf::class)],
             'amount_invoiced' => ['required', 'integer', 'min:0'],
             'status' => ['nullable', new Enum(DeclarationStatus::class)],
             // A monthly invoice cannot be filed before the month it covers, and
@@ -128,7 +134,13 @@ class SaveDeclarationRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
-            if ($validator->errors()->hasAny(['amount_invoiced', 'payments'])) {
+            if ($validator->errors()->hasAny(['insurer_id', 'period', 'period_half'])) {
+                return;
+            }
+
+            $this->validatePeriodHalf($validator);
+
+            if ($validator->errors()->hasAny(['amount_invoiced', 'payments', 'period_half'])) {
                 return;
             }
 
@@ -287,6 +299,7 @@ class SaveDeclarationRequest extends FormRequest
             ->where('insurer_id', $this->integer('insurer_id'))
             ->where('period_year', $this->integer('period_year'))
             ->where('period_month', $this->integer('period_month'))
+            ->where('period_half', $this->periodHalf())
             ->exists();
     }
 

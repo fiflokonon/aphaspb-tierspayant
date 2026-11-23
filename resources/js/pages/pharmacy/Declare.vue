@@ -38,6 +38,18 @@ type Revision = {
 
 type PenaltyChoice = 'due' | 'paid' | 'waived';
 
+/** La part du mois déclarée : 0 = mois entier, 1 et 2 = quinzaines. */
+type Half = {
+    value: number;
+    label: string | null;
+};
+
+type HalfLink = Half & {
+    isAnswered: boolean;
+    isCurrent: boolean;
+    url: string;
+};
+
 type Penalty = {
     accrued: number | null;
     settlement: Exclude<PenaltyChoice, 'due'> | null;
@@ -64,6 +76,8 @@ const props = defineProps<{
     progress: { current: number; total: number };
     remainingAfter: number;
     period: { year: number; month: number; label: string };
+    half: Half;
+    halves: HalfLink[];
     periods: SelectablePeriod[];
     dateBounds: { earliest: string; latest: string };
     nilDeclaration: {
@@ -267,6 +281,7 @@ function declareNil(): void {
             insurer_id: props.insurer.id,
             period_year: props.period.year,
             period_month: props.period.month,
+            period_half: props.half.value,
         },
         {
             preserveState: 'errors',
@@ -404,6 +419,8 @@ const officine = computed(() => {
                     :value="period.month"
                 />
 
+                <input type="hidden" name="period_half" :value="half.value" />
+
                 <input
                     v-if="rejected"
                     type="hidden"
@@ -420,7 +437,12 @@ const officine = computed(() => {
                         d'interlocuteur, c'est déclarer les mauvais chiffres.
                     -->
                     <div class="panel-intro">
-                        <div class="eyebrow">{{ period.label }}</div>
+                        <div class="eyebrow">
+                            {{ period.label
+                            }}<template v-if="half.label">
+                                · {{ half.label.toUpperCase() }}</template
+                            >
+                        </div>
 
                         <h1 class="insurer-title">{{ insurer.name }}</h1>
 
@@ -444,9 +466,48 @@ const officine = computed(() => {
                             class="mt-4"
                         />
 
+                        <!--
+                            Assureur facturé par quinzaine : deux factures ce
+                            mois, chacune avec son dépôt, ses versements et sa
+                            pénalité. Le tour les enchaîne ; ces onglets
+                            permettent de revenir sur l'une ou l'autre.
+                        -->
+                        <nav
+                            v-if="halves.length > 0"
+                            class="half-tabs"
+                            aria-label="Quinzaine"
+                        >
+                            <Link
+                                v-for="one in halves"
+                                :key="one.value"
+                                :href="one.url"
+                                class="half-tab"
+                                :class="{ 'half-tab-current': one.isCurrent }"
+                                :aria-current="
+                                    one.isCurrent ? 'page' : undefined
+                                "
+                            >
+                                {{ one.label }}
+                                <span
+                                    v-if="one.isAnswered"
+                                    class="half-tab-done"
+                                    aria-label="répondue"
+                                    >✓</span
+                                >
+                            </Link>
+                        </nav>
+
                         <div v-if="nilDeclaration" class="nil-notice">
                             <p>
-                                <strong>Aucune facture ce mois</strong> pour
+                                <strong
+                                    >Aucune facture
+                                    {{
+                                        half.label
+                                            ? `sur la ${half.label}`
+                                            : 'ce mois'
+                                    }}</strong
+                                >
+                                pour
                                 {{ insurer.name }}, indiqué par
                                 {{ nilDeclaration.authorName }}
                                 <template v-if="nilDeclaration.recordedAt">
@@ -491,7 +552,9 @@ const officine = computed(() => {
                         du statut auquel il appartient.
                     -->
                     <p v-if="declaresNil" class="nil-hint">
-                        Montant à 0 : ce mois sera enregistré comme
+                        Montant à 0 :
+                        {{ half.label ? `la ${half.label}` : 'ce mois' }} sera
+                        enregistré{{ half.label ? 'e' : '' }} comme
                         <strong>sans facture</strong> pour {{ insurer.name }}.
                         Aucune date de dépôt n'est demandée.
                     </p>
@@ -842,10 +905,18 @@ const officine = computed(() => {
                     </div>
 
                     <p
-                        v-if="errors.period || errors.insurer_id"
+                        v-if="
+                            errors.period ||
+                            errors.insurer_id ||
+                            errors.period_half
+                        "
                         class="general-error"
                     >
-                        {{ errors.period ?? errors.insurer_id }}
+                        {{
+                            errors.period ??
+                            errors.insurer_id ??
+                            errors.period_half
+                        }}
                     </p>
 
                     <div class="submit-area">
@@ -893,7 +964,11 @@ const officine = computed(() => {
                             :disabled="processing || nilProcessing"
                             @click="declareNil"
                         >
-                            Pas de facture ce mois pour {{ insurer.name }}
+                            Pas de facture
+                            {{
+                                half.label ? `sur la ${half.label}` : 'ce mois'
+                            }}
+                            pour {{ insurer.name }}
                         </button>
 
                         <div class="security-note">
@@ -1627,6 +1702,40 @@ const officine = computed(() => {
 
     font-size: 12.5px;
     line-height: 1.5;
+}
+
+.half-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.half-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 13px;
+
+    border: 1px solid var(--border);
+    border-radius: 999px;
+
+    color: var(--ink);
+
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.half-tab-current {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+
+    color: var(--primary-dark);
+}
+
+.half-tab-done {
+    color: var(--primary);
+    font-weight: 800;
 }
 
 .nil-link {

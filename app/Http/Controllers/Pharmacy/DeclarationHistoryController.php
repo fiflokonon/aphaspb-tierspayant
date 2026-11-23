@@ -64,6 +64,7 @@ class DeclarationHistoryController extends Controller
             ->orderByDesc('period_year')
             ->orderByDesc('period_month')
             ->orderBy('insurer_id')
+            ->orderBy('period_half')
             // Seven insurers over several years runs into the hundreds, so the
             // register is paged. withQueryString keeps the two filters on every
             // page link instead of silently widening the list on page two.
@@ -74,7 +75,7 @@ class DeclarationHistoryController extends Controller
                 'insurerName' => $declaration->insurer->name,
                 'year' => $declaration->period_year,
                 'month' => $declaration->period_month,
-                'monthLabel' => MonthLabel::short($declaration->period_month, $declaration->period_year),
+                'monthLabel' => MonthLabel::short($declaration->period_month, $declaration->period_year, $declaration->period_half),
                 'status' => $declaration->status->value,
                 'statusLabel' => $declaration->status->label(),
                 'invoiced' => Fcfa::format($declaration->amount_invoiced),
@@ -93,6 +94,7 @@ class DeclarationHistoryController extends Controller
                     'insurer' => $declaration->insurer_id,
                     'year' => $declaration->period_year,
                     'month' => $declaration->period_month,
+                    ...$declaration->period_half->query(),
                 ], absolute: false),
             ]);
 

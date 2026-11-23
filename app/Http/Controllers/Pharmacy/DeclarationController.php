@@ -8,10 +8,12 @@ use App\Actions\Declarations\RecordPaymentInstalments;
 use App\Actions\Declarations\SettlePenalty;
 use App\Data\Period;
 use App\Enums\PenaltySettlement;
+use App\Enums\PeriodHalf;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Pharmacy\SaveDeclarationRequest;
 use App\Models\Declaration;
 use App\Models\DeclarationRevision;
+use App\Models\Insurer;
 use App\Models\NilDeclaration;
 use App\Models\Pharmacy;
 use App\Services\Declarations\DeclarationCalendar;
@@ -46,9 +48,13 @@ class DeclarationController extends Controller
         $period = $this->period($request);
         $run = new MonthlyDeclarationRun($pharmacy, $period);
 
-        $insurer = $request->integer('insurer') !== 0
-            ? $run->insurer($request->integer('insurer'))
-            : $run->nextInsurer();
+        if ($request->integer('insurer') !== 0) {
+            $insurer = $run->insurer($request->integer('insurer'));
+            $half = $insurer === null ? PeriodHalf::Whole : $this->requestedHalf($request, $run, $insurer);
+        } else {
+            $slot = $run->nextSlot();
+            [$insurer, $half] = [$slot['insurer'] ?? null, $slot['half'] ?? PeriodHalf::Whole];
+        }
 
         if ($insurer === null) {
             return Inertia::render('pharmacy/DeclareDone', [
@@ -62,8 +68,9 @@ class DeclarationController extends Controller
 
         // L'assureur porte la clause de pénalité : celui du tour, attaché sans
         // requête. Les versements, déjà chargés par le tour, en donnent le calcul.
-        $declaration = $run->declarationFor($insurer)?->setRelation('insurer', $insurer);
-        $nilDeclaration = $run->nilDeclarationFor($insurer);
+        $declaration = $run->declarationFor($insurer, $half)?->setRelation('insurer', $insurer);
+        $nilDeclaration = $run->nilDeclarationFor($insurer, $half);
+        $halves = $run->halvesFor($insurer);
 
         return Inertia::render('pharmacy/Declare', [
             'insurer' => [
@@ -72,6 +79,27 @@ class DeclarationController extends Controller
                 'standardDelayDays' => $insurer->standard_delay_days,
             ],
             'progress' => $run->progressFor($insurer),
+            // La quinzaine affichée, et les deux d'un assureur facturé par
+            // quinzaine pour passer de l'une à l'autre. Vide pour un mois entier.
+            'half' => [
+                'value' => $half->value,
+                'label' => $half->label(),
+            ],
+            'halves' => count($halves) < 2 ? [] : array_map(
+                fn (PeriodHalf $one): array => [
+                    'value' => $one->value,
+                    'label' => $one->label(),
+                    'isAnswered' => $run->isSlotAnswered($insurer, $one),
+                    'isCurrent' => $one === $half,
+                    'url' => route('pharmacy.declare', [
+                        'year' => $period->year,
+                        'month' => $period->month,
+                        'insurer' => $insurer->id,
+                        'half' => $one->value,
+                    ]),
+                ],
+                $halves,
+            ),
             // Les autres assureurs encore sans réponse ce mois : la case
             // « aucune facture non plus pour eux » n'apparaît que s'il y en a.
             'remainingAfter' => $run->unansweredCount() - ($run->isAnswered($insurer) ? 0 : 1),
@@ -154,14 +182,14 @@ class DeclarationController extends Controller
         // réponse est enregistrée sans chiffre, rien n'entre dans les
         // agrégats. Voir SaveDeclarationRequest::isNilDeclaration().
         if ($request->isNilDeclaration()) {
-            $recordNil->handle($pharmacy, $year, $month, $request->user(), $request->integer('insurer_id'));
+            $recordNil->handle($pharmacy, $year, $month, $request->user(), $request->integer('insurer_id'), $request->periodHalf());
             $remaining = $this->recordRemainingWithoutInvoice($request, $recordNil);
 
             Inertia::flash('toast', [
                 'type' => 'success',
                 'message' => sprintf(
                     '%s : pas de facture pour %s%s.',
-                    MonthLabel::short($month, $year),
+                    MonthLabel::short($month, $year, $request->periodHalf()),
                     $pharmacy->insurers()->whereKey($request->integer('insurer_id'))->value('name'),
                     match (true) {
                         $remaining === 1 => ' ni pour 1 autre assureur',
@@ -188,6 +216,7 @@ class DeclarationController extends Controller
             ->where('insurer_id', $request->integer('insurer_id'))
             ->where('period_year', $request->integer('period_year'))
             ->where('period_month', $request->integer('period_month'))
+            ->where('period_half', $request->periodHalf())
             ->first(['penalty_settlement'])
             ?->penalty_settlement->value ?? 'due';
 
@@ -205,6 +234,7 @@ class DeclarationController extends Controller
                     'insurer_id' => $request->integer('insurer_id'),
                     'period_year' => $request->integer('period_year'),
                     'period_month' => $request->integer('period_month'),
+                    'period_half' => $request->periodHalf(),
                 ],
                 [
                     'amount_invoiced' => $request->integer('amount_invoiced'),
@@ -218,13 +248,14 @@ class DeclarationController extends Controller
                 ],
             );
 
-            // Une facture saisie contredit un « pas de facture » du même mois :
-            // c'est la facture qui fait foi.
+            // Une facture saisie contredit un « pas de facture » de la même
+            // période (mois ou quinzaine) : c'est la facture qui fait foi.
             NilDeclaration::query()
                 ->where('pharmacy_id', $pharmacy->id)
                 ->where('insurer_id', $declaration->insurer_id)
                 ->where('period_year', $declaration->period_year)
                 ->where('period_month', $declaration->period_month)
+                ->where('period_half', $declaration->period_half)
                 ->delete();
 
             // Written after the declaration, and only then: the delay of each
@@ -258,7 +289,7 @@ class DeclarationController extends Controller
                 $notice = [
                     'type' => 'warning',
                     'message' => $reopened->message(
-                        MonthLabel::short($saved->period_month, $saved->period_year),
+                        MonthLabel::short($saved->period_month, $saved->period_year, $saved->period_half),
                         $saved->insurer->name,
                     ),
                 ];
@@ -281,7 +312,8 @@ class DeclarationController extends Controller
     /**
      * « Aucune facture non plus pour les assureurs restants » : la case du
      * formulaire, appliquée après l'enregistrement de l'assureur en cours, qui
-     * n'est donc jamais compté parmi les restants.
+     * n'est jamais compté parmi les restants — pas même son autre quinzaine,
+     * dont la facture peut simplement ne pas être encore déposée.
      */
     protected function recordRemainingWithoutInvoice(SaveDeclarationRequest $request, RecordNilDeclarations $recordNil): int
     {
@@ -289,18 +321,26 @@ class DeclarationController extends Controller
             return 0;
         }
 
-        $run = new MonthlyDeclarationRun(
+        return $recordNil->handle(
             $request->user()->currentPharmacy,
-            new Period($request->integer('period_year'), $request->integer('period_month')),
+            $request->integer('period_year'),
+            $request->integer('period_month'),
+            $request->user(),
+            exceptInsurerId: $request->integer('insurer_id'),
         );
+    }
 
-        $remaining = $run->unansweredCount();
+    /**
+     * The half asked for in the query string, when the month asks it of this
+     * insurer; otherwise the first one still open.
+     */
+    protected function requestedHalf(Request $request, MonthlyDeclarationRun $run, Insurer $insurer): PeriodHalf
+    {
+        $asked = $request->has('half') ? PeriodHalf::tryFrom($request->integer('half')) : null;
 
-        if ($remaining > 0) {
-            $recordNil->handle($request->user()->currentPharmacy, $request->integer('period_year'), $request->integer('period_month'), $request->user());
-        }
-
-        return $remaining;
+        return $asked !== null && in_array($asked, $run->halvesFor($insurer), true)
+            ? $asked
+            : $run->defaultHalfFor($insurer);
     }
 
     /**

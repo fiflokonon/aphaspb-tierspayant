@@ -4,6 +4,7 @@ namespace App\Services\Pharmacy;
 
 use App\Data\Period;
 use App\Enums\PenaltySettlement;
+use App\Enums\PeriodHalf;
 use App\Models\Declaration;
 use App\Models\Pharmacy;
 use App\Services\Declarations\PenaltyCalculator;
@@ -35,6 +36,7 @@ class PharmacyExportRows
     public const COLUMNS = [
         'annee',
         'mois',
+        'quinzaine',
         'assureur',
         'statut',
         'facture_fcfa',
@@ -89,6 +91,7 @@ class PharmacyExportRows
             ->orderByDesc('period_year')
             ->orderByDesc('period_month')
             ->orderBy('insurer_id')
+            ->orderBy('period_half')
             ->get();
     }
 
@@ -104,6 +107,8 @@ class PharmacyExportRows
         return [
             $declaration->period_year,
             $declaration->period_month,
+            // Vide pour un mois entier, 1 ou 2 pour une facture par quinzaine.
+            $declaration->period_half === PeriodHalf::Whole ? null : $declaration->period_half->value,
             $declaration->insurer->name,
             $declaration->status->label(),
             $declaration->amount_invoiced,

@@ -19,6 +19,10 @@ class SavePharmacyInsurersRequest extends FormRequest
             'insurers' => ['nullable', 'array'],
             'insurers.*' => ['integer', 'exists:insurers,id'],
             'other' => ['nullable', 'string', 'max:150'],
+            // Assureurs facturés par quinzaine (écran « Mes assureurs ») ; un
+            // identifiant hors de la sélection est simplement ignoré.
+            'fortnightly' => ['nullable', 'array'],
+            'fortnightly.*' => ['integer'],
         ];
     }
 

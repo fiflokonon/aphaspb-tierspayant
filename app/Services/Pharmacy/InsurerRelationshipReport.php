@@ -80,6 +80,7 @@ class InsurerRelationshipReport
                 'insurer_id',
                 'period_year',
                 'period_month',
+                'period_half',
                 'amount_invoiced',
                 'amount_received',
                 'status',
@@ -100,6 +101,7 @@ class InsurerRelationshipReport
             )
             ->orderByDesc('period_year')
             ->orderByDesc('period_month')
+            ->orderByDesc('period_half')
             ->get();
     }
 
@@ -166,7 +168,7 @@ class InsurerRelationshipReport
             'id' => $one->id,
             'year' => $one->period_year,
             'month' => $one->period_month,
-            'monthLabel' => MonthLabel::short($one->period_month, $one->period_year),
+            'monthLabel' => MonthLabel::short($one->period_month, $one->period_year, $one->period_half),
             'status' => $one->status->value,
             'statusLabel' => $one->status->label(),
             'invoiced' => $one->amount_invoiced,
@@ -190,6 +192,7 @@ class InsurerRelationshipReport
                 'insurer' => $insurer->id,
                 'year' => $one->period_year,
                 'month' => $one->period_month,
+                ...$one->period_half->query(),
             ], absolute: false),
         ];
     }
