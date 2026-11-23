@@ -1,6 +1,7 @@
 import {
     Building2,
     ChartColumn,
+    CircleHelp,
     ClipboardCheck,
     Download,
     FilePlus2,
@@ -38,6 +39,7 @@ const ICONS: Record<string, Component> = {
     receipt: Receipt,
     map: Map,
     star: Star,
+    'circle-help': CircleHelp,
 };
 
 /**

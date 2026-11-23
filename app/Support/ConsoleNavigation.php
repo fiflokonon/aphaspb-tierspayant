@@ -152,6 +152,7 @@ class ConsoleNavigation
                 ['Évaluation des assureurs', 'admin.evaluations', [], 'star'],
                 ['Régions pharmaceutiques', 'admin.regions', [], 'map'],
                 ['Exports CSV', 'admin.csv-exports', [], 'download'],
+                ['Aide', 'help', [], 'circle-help'],
                 // Retirée de la navigation le 31/08/2026. L'écran et sa route
                 // existent toujours : seule l'entrée est masquée.
                 // ['Profil & réglages', 'profile.edit'],
@@ -178,6 +179,7 @@ class ConsoleNavigation
         $definitions[] = ['Mes assureurs', 'pharmacy.insurers', [], 'building-2'];
         $definitions[] = ['Évaluer mes assureurs', 'pharmacy.evaluations', [], 'star'];
         $definitions[] = ['Exporter mes données', 'pharmacy.data-exports', [], 'download'];
+        $definitions[] = ['Aide', 'help', [], 'circle-help'];
         // Retirée de la navigation le 31/08/2026. L'écran et sa route existent
         // toujours : seule l'entrée est masquée.
         // $definitions[] = ['Profil & réglages', 'profile.edit'];
