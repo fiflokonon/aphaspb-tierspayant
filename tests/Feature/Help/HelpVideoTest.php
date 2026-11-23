@@ -249,3 +249,39 @@ test('both spaces carry the Aide tab', function (User $user) {
     'officine' => fn () => User::factory()->create(),
     'administration' => fn () => User::factory()->networkAdmin()->create(),
 ]);
+
+test('a video file already on the server is imported as a published video', function () {
+    $file = tempnam(sys_get_temp_dir(), 'help').'.mp4';
+    file_put_contents($file, mp4Bytes());
+
+    $this->artisan('help-videos:import', [
+        'path' => $file,
+        '--title' => 'Formation kouètché',
+        '--audience' => 'everyone',
+    ])->assertSuccessful();
+
+    // Rejouée, la commande ne publie pas la même vidéo deux fois.
+    $this->artisan('help-videos:import', ['path' => $file])->assertSuccessful();
+
+    $video = HelpVideo::query()->sole();
+
+    expect($video)
+        ->title->toBe('Formation kouètché')
+        ->audience->toBe(HelpVideoAudience::Everyone)
+        ->mime_type->toBe('video/mp4')
+        ->and($video->isPublished())->toBeTrue()
+        ->and(Storage::disk(HelpVideo::DISK)->get($video->path))->toBe(mp4Bytes());
+
+    unlink($file);
+});
+
+test('importing a file that is not a video publishes nothing', function () {
+    $file = tempnam(sys_get_temp_dir(), 'help').'.mp4';
+    file_put_contents($file, 'ceci est du texte');
+
+    $this->artisan('help-videos:import', ['path' => $file])->assertFailed();
+
+    expect(HelpVideo::query()->count())->toBe(0);
+
+    unlink($file);
+});
