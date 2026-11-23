@@ -5,6 +5,8 @@ use App\Http\Controllers\Admin\DeclarationFollowUpController;
 use App\Http\Controllers\Admin\DeclarationRangeController;
 use App\Http\Controllers\Admin\EvaluationCampaignController;
 use App\Http\Controllers\Admin\EvaluationSharingController;
+use App\Http\Controllers\Admin\HelpVideoController;
+use App\Http\Controllers\Admin\HelpVideoUploadController;
 use App\Http\Controllers\Admin\InsurerManagementController;
 use App\Http\Controllers\Admin\InsurerSheetController;
 use App\Http\Controllers\Admin\MultiPharmacyOwnershipController;
@@ -21,6 +23,8 @@ use App\Http\Controllers\Auth\JoomlaCallbackController;
 use App\Http\Controllers\Auth\LoginRedirectController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Dev\LocalLoginController;
+use App\Http\Controllers\HelpController;
+use App\Http\Controllers\HelpVideoStreamController;
 use App\Http\Controllers\HomeRedirectController;
 use App\Http\Controllers\Notifications\NotificationCentreController;
 use App\Http\Controllers\Onboarding\PharmacyInsurersController;
@@ -79,7 +83,21 @@ Route::middleware(['auth', 'can:manage-network'])
         Route::get('csv-exports/download', [NetworkExportController::class, 'download'])->name('csv-exports.download');
         Route::get('penalties', [NetworkPenaltyLedgerController::class, 'index'])->name('penalty-ledger');
         Route::get('penalties/download', [NetworkPenaltyLedgerController::class, 'download'])->name('penalty-ledger.download');
+        // Vidéos de l'onglet « Aide » : déposées par morceaux, voir
+        // HelpVideoUploadController. L'écran lui-même est la route `help`.
+        Route::post('help-videos', [HelpVideoUploadController::class, 'store'])->name('help-videos.store');
+        Route::put('help-videos/{helpVideo}/chunk', [HelpVideoUploadController::class, 'chunk'])->name('help-videos.chunk');
+        Route::post('help-videos/{helpVideo}/complete', [HelpVideoUploadController::class, 'complete'])->name('help-videos.complete');
+        Route::patch('help-videos/{helpVideo}', [HelpVideoController::class, 'update'])->name('help-videos.update');
+        Route::patch('help-videos/{helpVideo}/position', [HelpVideoController::class, 'move'])->name('help-videos.move');
+        Route::delete('help-videos/{helpVideo}', [HelpVideoController::class, 'destroy'])->name('help-videos.destroy');
     });
+
+// L'onglet « Aide », commun aux deux espaces : chacun n'y voit que ses vidéos.
+Route::middleware(['auth', 'can:access-tierspayant'])->group(function () {
+    Route::get('help', HelpController::class)->name('help');
+    Route::get('help/videos/{helpVideo}', HelpVideoStreamController::class)->name('help.videos.stream');
+});
 
 Route::middleware(['auth', 'can:declare-payments'])
     ->prefix('onboarding')

@@ -4,6 +4,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 
 | Applies to | Rule file |
 | --- | --- |
+| app/Http/Controllers/Admin/HelpVideo* | .ai/rules/admin.md |
 | resources/js/components/aphaspb/** | .ai/rules/aphaspb.md |
 | app/Http/Controllers/Auth/** | .ai/rules/auth.md |
 | resources/js/components/aphaspb/charts/** | .ai/rules/charts.md |
