@@ -335,7 +335,7 @@
         <tbody>
             @foreach ($declarations as $declaration)
                 <tr>
-                    <td class="text">{{ \App\Support\MonthLabel::short($declaration->period_month, $declaration->period_year, $declaration->period_half) }}</td>
+                    <td class="text">{{ \App\Support\MonthLabel::short($declaration->period_month, $declaration->period_year, $declaration->invoice_rank) }}</td>
                     <td class="text">{{ $declaration->insurer->name }}</td>
                     <td class="text">
                         <span class="status status-{{ $declaration->status->value }}">

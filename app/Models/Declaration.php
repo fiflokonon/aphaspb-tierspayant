@@ -4,7 +4,6 @@ namespace App\Models;
 
 use App\Enums\DeclarationStatus;
 use App\Enums\PenaltySettlement;
-use App\Enums\PeriodHalf;
 use Carbon\CarbonImmutable;
 use Database\Factories\DeclarationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -24,7 +23,9 @@ use Illuminate\Support\Carbon;
  * @property int $insurer_id
  * @property int $period_year
  * @property int $period_month
- * @property PeriodHalf $period_half
+ * @property int $invoice_rank
+ * @property string|null $designation
+ * @property string|null $invoice_reference
  * @property int $amount_invoiced
  * @property int $amount_received
  * @property DeclarationStatus $status
@@ -50,7 +51,9 @@ use Illuminate\Support\Carbon;
     'insurer_id',
     'period_year',
     'period_month',
-    'period_half',
+    'invoice_rank',
+    'designation',
+    'invoice_reference',
     'amount_invoiced',
     'amount_received',
     'status',
@@ -78,9 +81,9 @@ class Declaration extends Model
      */
     protected $attributes = [
         'amount_received' => 0,
-        // Mois entier, sauf facture par quinzaine (PeriodHalf). Posé ici et
-        // pas seulement en base, pour qu'une instance neuve le porte déjà.
-        'period_half' => 0,
+        // Première facture du mois pour cet assureur. Posé ici et pas
+        // seulement en base, pour qu'une instance neuve le porte déjà.
+        'invoice_rank' => 1,
     ];
 
     /**
@@ -108,7 +111,7 @@ class Declaration extends Model
     {
         return [
             'status' => DeclarationStatus::class,
-            'period_half' => PeriodHalf::class,
+            'invoice_rank' => 'integer',
             'is_status_manual' => 'boolean',
             'invoice_deposited_on' => 'immutable_date',
             'paid_on' => 'immutable_date',
@@ -202,6 +205,31 @@ class Declaration extends Model
         return Attribute::get(
             fn (): int => max(0, $this->amount_invoiced - $this->amount_received),
         );
+    }
+
+    /**
+     * Le numéro de la facture, tel que l'officine l'a écrit, mais sans les
+     * écarts qui feraient passer une même facture pour deux : espaces en trop,
+     * casse. Vide = pas de numéro. Appliqué à l'enregistrement et à la
+     * recherche d'un numéro déjà déclaré (InvoiceSafeguards::sameReference()).
+     */
+    public static function normalizeReference(?string $value): ?string
+    {
+        $normalized = mb_strtoupper(trim((string) preg_replace('/\s+/u', ' ', (string) $value)));
+
+        return $normalized === '' ? null : $normalized;
+    }
+
+    /**
+     * The `invoice` parameter of the declaration screen's URL: absent for the
+     * first invoice, so the links written before several invoices per month
+     * stay as they were.
+     *
+     * @return array{invoice?: int}
+     */
+    public function invoiceQuery(): array
+    {
+        return $this->invoice_rank <= 1 ? [] : ['invoice' => $this->invoice_rank];
     }
 
     /**

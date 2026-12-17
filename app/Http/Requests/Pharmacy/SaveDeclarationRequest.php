@@ -3,31 +3,37 @@
 namespace App\Http\Requests\Pharmacy;
 
 use App\Enums\DeclarationStatus;
-use App\Enums\PeriodHalf;
-use App\Http\Requests\Concerns\ValidatesPeriodHalf;
 use App\Models\Declaration;
 use App\Rules\DeclarablePeriod;
+use App\Services\Declarations\InvoiceSafeguards;
+use App\Support\MonthLabel;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
+use Illuminate\Validation\Rules\Exists;
+use Illuminate\Validation\Rules\In;
 use Illuminate\Validation\Rules\RequiredIf;
 
 class SaveDeclarationRequest extends FormRequest
 {
-    use ValidatesPeriodHalf;
-
     /**
      * Memoized: read by a rule closure, by the after() hook and by the
-     * controller, for one query.
+     * controller, for one query each.
      */
-    protected ?bool $hasExistingDeclaration = null;
+    protected ?Declaration $existingInvoice = null;
+
+    protected bool $existingInvoiceLoaded = false;
+
+    protected ?bool $hasInvoicesThisMonth = null;
 
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array<string, array<int, ValidationRule|Enum|RequiredIf|string>>
+     * @return array<string, array<int, ValidationRule|Enum|Exists|In|RequiredIf|Closure|string>>
      */
     public function rules(): array
     {
@@ -47,8 +53,23 @@ class SaveDeclarationRequest extends FormRequest
             'period_year' => ['required', 'integer'],
             'period_month' => ['required', 'integer'],
             'period' => [new DeclarablePeriod],
-            // Absent = mois entier (ValidatesPeriodHalf).
-            'period_half' => ['nullable', Rule::enum(PeriodHalf::class)],
+            // La facture corrigée, par son rang dans le mois, ou « new » pour
+            // en ajouter une, dont le serveur choisit le rang : deux onglets
+            // qui en ajoutent une chacun n'écrivent pas l'un sur l'autre.
+            // Absent (client antérieur aux factures multiples) = la facture 1.
+            'invoice_rank' => ['nullable', function (string $attribute, mixed $value, Closure $fail): void {
+                if ($value !== 'new' && filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
+                    $fail('Facture inconnue : rechargez la page avant de l\'enregistrer.');
+                }
+            }],
+            // L'identifiant de la facture que le formulaire a ouverte. Un rang
+            // libéré par une suppression peut être repris par une nouvelle
+            // facture : sans ce contrôle, un onglet resté ouvert écrirait sur
+            // elle en croyant corriger l'ancienne.
+            'declaration_id' => ['nullable', 'integer'],
+            // Nature ou objet de la facture, et son numéro : facultatifs.
+            'designation' => ['nullable', 'string', 'max:150'],
+            'invoice_reference' => ['nullable', 'string', 'max:50'],
             'amount_invoiced' => ['required', 'integer', 'min:0'],
             'status' => ['nullable', new Enum(DeclarationStatus::class)],
             // A monthly invoice cannot be filed before the month it covers, and
@@ -90,6 +111,13 @@ class SaveDeclarationRequest extends FormRequest
             // Case du formulaire : les assureurs encore sans réponse ce mois
             // n'ont pas de facture non plus. Jamais cochée par défaut.
             'remaining_without_invoice' => ['boolean'],
+            // Les avertissements du récapitulatif, cochés par l'officine
+            // (InvoiceSafeguards). Sans eux, le serveur refuse ce qu'il aurait
+            // averti.
+            'confirm_duplicate' => ['boolean'],
+            'confirm_unusual_amount' => ['boolean'],
+            // « Enregistrer et saisir une autre facture » pour cet assureur.
+            'then' => ['nullable', Rule::in(['another'])],
         ];
     }
 
@@ -125,7 +153,7 @@ class SaveDeclarationRequest extends FormRequest
     }
 
     /**
-     * What the instalments as a whole are allowed to add up to.
+     * The checks that need more than one field.
      *
      * Each line is judged on its own by the rules above; only the total needs
      * the invoice to compare itself against, and only the status can say
@@ -134,63 +162,160 @@ class SaveDeclarationRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
-            if ($validator->errors()->hasAny(['insurer_id', 'period', 'period_half'])) {
+            if ($validator->errors()->hasAny(['insurer_id', 'period', 'invoice_rank'])) {
                 return;
             }
 
-            $this->validatePeriodHalf($validator);
-
-            if ($validator->errors()->hasAny(['amount_invoiced', 'payments', 'period_half'])) {
-                return;
-            }
-
-            // Un mois déjà déclaré ne bascule pas en « pas de facture » par un
-            // zéro : la déclaration et son historique de corrections seraient
-            // perdus. On corrige le montant, ou on rejette la facture.
-            if ($this->isZeroAmount() && $this->existingDeclaration()) {
+            if ($this->filled('invoice_rank') && ! $this->isNewInvoice() && $this->existingInvoice() === null) {
                 $validator->errors()->add(
-                    'amount_invoiced',
-                    'Une facture est déjà enregistrée pour ce mois : corrigez son montant plutôt que de le passer à 0.',
+                    'invoice_rank',
+                    "Cette facture n'existe pas pour ce mois : rechargez la page avant de l'enregistrer.",
                 );
 
                 return;
             }
 
-            $received = $this->amountReceived();
-
-            if ($received > $this->integer('amount_invoiced')) {
+            if ($this->filled('declaration_id') && $this->existingInvoice()?->id !== $this->integer('declaration_id')) {
                 $validator->errors()->add(
-                    'payments',
-                    'Le total des versements ne peut pas dépasser le montant facturé.',
+                    'invoice_rank',
+                    'Cette facture a été supprimée ou remplacée entre-temps : rechargez la page avant de l\'enregistrer.',
                 );
 
                 return;
             }
 
-            // Le statut et les versements doivent se répondre, dans les deux
-            // sens. `status` est un champ ouvert sur une route publique : sans
-            // le second test, un POST forgé posait une déclaration « payée »
-            // sans un franc ni une date, que les agrégats réseau comptaient
-            // comme réglée tout en la privant de délai — moyenne et part dans
-            // les clous sous-estimées, en silence.
-            $settled = $this->resolvedStatus()->isSettled();
-
-            if ($received > 0 && ! $settled) {
-                $validator->errors()->add(
-                    'payments',
-                    "Un versement n'a pas de sens sur une facture déclarée rejetée.",
-                );
-
+            if ($validator->errors()->hasAny(['amount_invoiced', 'payments'])) {
                 return;
             }
 
-            if ($received === 0 && $settled && $this->input('status') !== null) {
-                $validator->errors()->add(
-                    'payments',
-                    'Un statut « payé » ou « partiel » suppose au moins un versement.',
-                );
+            $this->validateAmounts($validator);
+
+            if ($validator->errors()->isEmpty() && ! $this->isNilDeclaration()) {
+                $this->validateSafeguards($validator, app(InvoiceSafeguards::class));
             }
         });
+    }
+
+    /**
+     * What the instalments as a whole are allowed to add up to.
+     */
+    protected function validateAmounts(Validator $validator): void
+    {
+        // Une facture déjà déclarée ne bascule pas en « pas de facture » par
+        // un zéro : la déclaration et son historique de corrections seraient
+        // perdus. On corrige le montant, ou on rejette la facture.
+        if ($this->isZeroAmount() && $this->existingInvoice() !== null) {
+            $validator->errors()->add(
+                'amount_invoiced',
+                'Une facture est déjà enregistrée pour ce mois : corrigez son montant plutôt que de le passer à 0.',
+            );
+
+            return;
+        }
+
+        // Une facture de plus ce mois porte forcément un montant : « pas de
+        // facture » n'a plus de sens quand une autre est déjà déclarée.
+        if ($this->isZeroAmount() && $this->hasInvoicesThisMonth()) {
+            $validator->errors()->add(
+                'amount_invoiced',
+                'Indiquez le montant de cette nouvelle facture.',
+            );
+
+            return;
+        }
+
+        $received = $this->amountReceived();
+
+        if ($received > $this->integer('amount_invoiced')) {
+            $validator->errors()->add(
+                'payments',
+                'Le total des versements ne peut pas dépasser le montant facturé.',
+            );
+
+            return;
+        }
+
+        // Le statut et les versements doivent se répondre, dans les deux
+        // sens. `status` est un champ ouvert sur une route publique : sans
+        // le second test, un POST forgé posait une déclaration « payée »
+        // sans un franc ni une date, que les agrégats réseau comptaient
+        // comme réglée tout en la privant de délai — moyenne et part dans
+        // les clous sous-estimées, en silence.
+        $settled = $this->resolvedStatus()->isSettled();
+
+        if ($received > 0 && ! $settled) {
+            $validator->errors()->add(
+                'payments',
+                "Un versement n'a pas de sens sur une facture déclarée rejetée.",
+            );
+
+            return;
+        }
+
+        if ($received === 0 && $settled && $this->input('status') !== null) {
+            $validator->errors()->add(
+                'payments',
+                'Un statut « payé » ou « partiel » suppose au moins un versement.',
+            );
+        }
+    }
+
+    /**
+     * The three slips InvoiceSafeguards looks for. A reference already
+     * declared is refused outright; a likely duplicate and an unusual amount
+     * only until the officine confirms them in the summary.
+     */
+    protected function validateSafeguards(Validator $validator, InvoiceSafeguards $safeguards): void
+    {
+        $pharmacyId = (int) $this->user()->current_pharmacy_id;
+        $insurerId = $this->integer('insurer_id');
+        $existing = $this->existingInvoice();
+
+        $sameReference = $safeguards->sameReference($pharmacyId, $insurerId, $this->input('invoice_reference'), $existing?->id);
+
+        if ($sameReference !== null) {
+            $validator->errors()->add('invoice_reference', sprintf(
+                'Cette référence est déjà déclarée pour cet assureur (%s).',
+                MonthLabel::short($sameReference->period_month, $sameReference->period_year, $sameReference->invoice_rank),
+            ));
+
+            return;
+        }
+
+        $amount = $this->integer('amount_invoiced');
+        $depositedOn = $this->date('invoice_deposited_on')?->toDateString();
+
+        $duplicate = $depositedOn === null ? null : $safeguards->duplicateOf(
+            $pharmacyId,
+            $insurerId,
+            $this->integer('period_year'),
+            $this->integer('period_month'),
+            $amount,
+            $depositedOn,
+            $existing?->invoice_rank,
+        );
+
+        if ($duplicate !== null && ! $this->boolean('confirm_duplicate')) {
+            $validator->errors()->add('confirm_duplicate', sprintf(
+                'La facture %d de ce mois a déjà ce montant et cette date de dépôt : confirmez qu\'il s\'agit bien d\'une autre facture.',
+                $duplicate->invoice_rank,
+            ));
+        }
+
+        // Une facture déjà enregistrée dont le montant ne change pas a déjà
+        // été confirmée : la rouvrir pour un versement ne redemande rien.
+        if ($existing !== null && $existing->amount_invoiced === $amount) {
+            return;
+        }
+
+        $typical = $safeguards->typicalAmount($pharmacyId, $insurerId, $existing?->id);
+
+        if ($safeguards->isUnusual($amount, $typical) && ! $this->boolean('confirm_unusual_amount')) {
+            $validator->errors()->add('confirm_unusual_amount', sprintf(
+                'Ce montant s\'écarte fortement de vos factures habituelles à cet assureur (%s FCFA environ) : confirmez-le.',
+                number_format((int) $typical, 0, ',', ' '),
+            ));
+        }
     }
 
     /**
@@ -272,7 +397,7 @@ class SaveDeclarationRequest extends FormRequest
     /**
      * Whether this submission is « pas de facture ce mois » rather than a
      * declaration: nothing invoiced, nothing received, not a rejected invoice,
-     * and no declaration of this month to overwrite.
+     * and no invoice of this insurer declared this month.
      *
      * A zero-amount declaration would need a deposit date it does not have,
      * and would weigh in every network aggregate; NilDeclaration carries the
@@ -282,7 +407,7 @@ class SaveDeclarationRequest extends FormRequest
     {
         return $this->isZeroAmount()
             && $this->instalments() === []
-            && ! $this->existingDeclaration();
+            && ! $this->hasInvoicesThisMonth();
     }
 
     protected function isZeroAmount(): bool
@@ -292,15 +417,47 @@ class SaveDeclarationRequest extends FormRequest
             && $this->input('status') !== DeclarationStatus::Rejected->value;
     }
 
-    protected function existingDeclaration(): bool
+    /**
+     * Whether this submission adds an invoice to the month rather than
+     * correcting one.
+     */
+    public function isNewInvoice(): bool
     {
-        return $this->hasExistingDeclaration ??= Declaration::query()
+        return $this->input('invoice_rank') === 'new';
+    }
+
+    /**
+     * The invoice this submission corrects, or null for a new one.
+     *
+     * Without a rank, the first invoice of the month: what a client written
+     * before several invoices meant by « this insurer, this month ».
+     */
+    public function existingInvoice(): ?Declaration
+    {
+        if (! $this->existingInvoiceLoaded) {
+            $this->existingInvoiceLoaded = true;
+            $this->existingInvoice = $this->isNewInvoice() ? null : $this->monthInvoices()
+                ->where('invoice_rank', $this->filled('invoice_rank') ? $this->integer('invoice_rank') : 1)
+                ->first();
+        }
+
+        return $this->existingInvoice;
+    }
+
+    protected function hasInvoicesThisMonth(): bool
+    {
+        return $this->hasInvoicesThisMonth ??= $this->monthInvoices()->exists();
+    }
+
+    /**
+     * @return Builder<Declaration>
+     */
+    protected function monthInvoices(): Builder
+    {
+        return Declaration::query()
             ->where('pharmacy_id', $this->user()->current_pharmacy_id)
             ->where('insurer_id', $this->integer('insurer_id'))
-            ->where('period_year', $this->integer('period_year'))
-            ->where('period_month', $this->integer('period_month'))
-            ->where('period_half', $this->periodHalf())
-            ->exists();
+            ->forPeriod($this->integer('period_year'), $this->integer('period_month'));
     }
 
     /**
@@ -353,6 +510,8 @@ class SaveDeclarationRequest extends FormRequest
             'payments.*.paid_on.required' => 'Indiquez la date de ce versement.',
             'payments.*.paid_on.before_or_equal' => 'La date de paiement ne peut pas être dans le futur.',
             'payments.*.paid_on.after_or_equal' => 'Le paiement ne peut pas précéder le dépôt de la facture.',
+            'designation.max' => 'La désignation tient en 150 caractères au plus.',
+            'invoice_reference.max' => 'La référence de facture tient en 50 caractères au plus.',
         ];
     }
 }

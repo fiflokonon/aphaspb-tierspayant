@@ -115,6 +115,7 @@ Route::middleware(['auth', 'can:declare-payments', 'onboarded'])
     ->group(function () {
         Route::get('declare', [DeclarationController::class, 'show'])->name('declare');
         Route::post('declare', [DeclarationController::class, 'store'])->name('declare.store');
+        Route::delete('declarations/{declaration}', [DeclarationController::class, 'destroy'])->name('declarations.destroy');
         Route::post('nil-declarations', [NilDeclarationController::class, 'store'])->name('nil-declarations.store');
         Route::delete('nil-declarations/{nilDeclaration}', [NilDeclarationController::class, 'destroy'])->name('nil-declarations.destroy');
         Route::get('history', DeclarationHistoryController::class)->name('history');

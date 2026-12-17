@@ -2,6 +2,8 @@
 
 namespace App\Services\Exports;
 
+use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\XLSX\Writer;
@@ -44,9 +46,19 @@ class XlsxWriter
         $writer->addRow(Row::fromValuesWithStyle($columns, (new Style)->withFontBold(true)));
 
         foreach ($rows as $row) {
-            $writer->addRow(Row::fromValues($row));
+            $writer->addRow(new Row(array_map(self::cell(...), $row)));
         }
 
         $writer->close();
+    }
+
+    /**
+     * OpenSpout makes a formula of any string starting with « = ». A typed
+     * text (désignation, référence, note privée) stays text here: a string
+     * cell is never evaluated, whatever it starts with.
+     */
+    protected static function cell(string|int|float|null $value): Cell
+    {
+        return is_string($value) && $value !== '' ? new StringCell($value) : Cell::fromValue($value);
     }
 }

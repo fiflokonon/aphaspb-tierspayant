@@ -2,8 +2,6 @@
 
 namespace App\Support;
 
-use App\Enums\PeriodHalf;
-
 /**
  * Les noms de mois français, écrits une fois.
  *
@@ -26,10 +24,16 @@ class MonthLabel
         'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE',
     ];
 
-    /** « Août 26 », « Août 26 · 1ʳᵉ quinzaine » */
-    public static function short(int $month, int $year, PeriodHalf $half = PeriodHalf::Whole): string
+    /**
+     * « Août 26 », « Août 26 · facture 2 ».
+     *
+     * La première facture d'un mois garde le nom du mois seul : c'est le cas
+     * de presque toutes, et le libellé reste celui d'avant les factures
+     * multiples.
+     */
+    public static function short(int $month, int $year, int $invoiceRank = 1): string
     {
-        return self::withHalf(self::SHORT[$month].' '.substr((string) $year, 2), $half);
+        return self::withInvoice(self::SHORT[$month].' '.substr((string) $year, 2), $invoiceRank);
     }
 
     /** « AOÛT 2026 » */
@@ -39,12 +43,10 @@ class MonthLabel
     }
 
     /**
-     * Name the fortnight after the month, for an insurer billed twice a month.
+     * Name the invoice after the month, from the second one on.
      */
-    public static function withHalf(string $label, PeriodHalf $half): string
+    public static function withInvoice(string $label, int $invoiceRank): string
     {
-        $suffix = $half->label();
-
-        return $suffix === null ? $label : $label.' · '.$suffix;
+        return $invoiceRank <= 1 ? $label : $label.' · facture '.$invoiceRank;
     }
 }

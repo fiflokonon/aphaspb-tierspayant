@@ -24,8 +24,7 @@ class PharmacyInsurersController extends Controller
     public function edit(Request $request): Response
     {
         $pharmacy = $request->user()->currentPharmacy;
-        $links = $pharmacy->insurers()->get(['insurers.id']);
-        $linked = $links->pluck('id');
+        $linked = $pharmacy->insurers()->pluck('insurers.id');
 
         // One aggregate rather than a count per row: seven insurers today, but
         // the admin adds them freely and an N+1 here would be free to write.
@@ -55,12 +54,6 @@ class PharmacyInsurersController extends Controller
                 ])
                 ->all(),
             'selected' => $linked->all(),
-            // Les assureurs facturés par quinzaine : deux déclarations par mois.
-            'fortnightly' => $links
-                ->filter(fn (Insurer $insurer): bool => (bool) $insurer->pivot?->getAttribute('fortnightly'))
-                ->pluck('id')
-                ->values()
-                ->all(),
         ]);
     }
 
@@ -77,14 +70,7 @@ class PharmacyInsurersController extends Controller
                 ->id;
         }
 
-        $fortnightly = array_map('intval', $request->validated('fortnightly') ?? []);
-
-        // Le rythme vit sur le lien officine–assureur : changer de rythme ne
-        // touche aucune déclaration passée, et un mois déjà entamé garde le
-        // découpage qu'il a (MonthlyDeclarationRun::halvesFor()).
-        $pharmacy->insurers()->sync(collect(array_unique($ids))->mapWithKeys(fn (int $id): array => [
-            $id => ['fortnightly' => in_array($id, $fortnightly, true)],
-        ])->all());
+        $pharmacy->insurers()->sync(array_unique($ids));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Your insurers have been saved.')]);
 

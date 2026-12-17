@@ -7,10 +7,13 @@ import NilDeclarationController from '@/actions/App/Http/Controllers/Pharmacy/Ni
 import AmountField from '@/components/aphaspb/AmountField.vue';
 import DateField from '@/components/aphaspb/DateField.vue';
 import DerivedStatusNotice from '@/components/aphaspb/DerivedStatusNotice.vue';
+import FormField from '@/components/aphaspb/FormField.vue';
+import InvoiceRecap from '@/components/aphaspb/InvoiceRecap.vue';
 import PaymentInstalments from '@/components/aphaspb/PaymentInstalments.vue';
 import type { Instalment } from '@/components/aphaspb/PaymentInstalments.vue';
 import PeriodPicker from '@/components/aphaspb/PeriodPicker.vue';
 import { formatAmount, formatFcfa } from '@/lib/fcfa';
+import { findDuplicate, isUnusualAmount } from '@/lib/invoiceSafeguards';
 import { revisionPenaltyLine } from '@/lib/revisionPenalty';
 import type { DeclarationStatus, SelectablePeriod } from '@/types/aphaspb';
 import type { ConsoleAccount } from '@/types/console';
@@ -38,14 +41,12 @@ type Revision = {
 
 type PenaltyChoice = 'due' | 'paid' | 'waived';
 
-/** La part du mois déclarée : 0 = mois entier, 1 et 2 = quinzaines. */
-type Half = {
-    value: number;
-    label: string | null;
-};
-
-type HalfLink = Half & {
-    isAnswered: boolean;
+/** Une facture déjà déclarée pour cet assureur ce mois. */
+type InvoiceLink = {
+    rank: number;
+    designation: string | null;
+    amountInvoiced: number;
+    invoiceDepositedOn: string | null;
     isCurrent: boolean;
     url: string;
 };
@@ -57,6 +58,11 @@ type Penalty = {
 };
 
 type Declaration = {
+    id: number;
+    designation: string | null;
+    invoice_reference: string | null;
+    /** Null pour la première facture du mois, qui ne se supprime pas. */
+    destroyUrl: string | null;
     amount_invoiced: number;
     amount_received: number;
     status: DeclarationStatus;
@@ -76,8 +82,12 @@ const props = defineProps<{
     progress: { current: number; total: number };
     remainingAfter: number;
     period: { year: number; month: number; label: string };
-    half: Half;
-    halves: HalfLink[];
+    /** `rank` null : une nouvelle facture, qui prendra le numéro `number`. */
+    invoice: { rank: number | null; number: number };
+    invoices: InvoiceLink[];
+    newInvoiceUrl: string | null;
+    typicalAmount: number | null;
+    unusualFactor: number;
     periods: SelectablePeriod[];
     dateBounds: { earliest: string; latest: string };
     nilDeclaration: {
@@ -91,6 +101,8 @@ const props = defineProps<{
 // The declaration owns the phone screen; the rail returns at lg.
 setLayoutProps({ focus: true });
 
+const designation = ref(props.declaration?.designation ?? '');
+const reference = ref(props.declaration?.invoice_reference ?? '');
 const invoiced = ref(props.declaration?.amount_invoiced ?? 0);
 const depositedOn = ref<string | null>(
     props.declaration?.invoice_deposited_on ?? null,
@@ -229,13 +241,14 @@ const beyondStandardDelay = computed(
 const isLast = computed(() => props.progress.current >= props.progress.total);
 
 /**
- * Un montant facturé à zéro sur un mois encore vierge part comme « pas de
- * facture » : le serveur fait la même lecture
+ * Un montant facturé à zéro, pour un assureur sans aucune facture ce mois,
+ * part comme « pas de facture » : le serveur fait la même lecture
  * (SaveDeclarationRequest::isNilDeclaration()). Ni dépôt ni versement n'ont
  * alors de sens, et le bouton dit ce qui va être enregistré.
  */
 const declaresNil = computed(
-    () => invoiced.value === 0 && !props.declaration && !rejected.value,
+    () =>
+        invoiced.value === 0 && props.invoices.length === 0 && !rejected.value,
 );
 
 const submitLabel = computed(() => {
@@ -245,6 +258,63 @@ const submitLabel = computed(() => {
 
     return isLast.value ? 'Terminer le mois' : 'Assureur suivant';
 });
+
+/**
+ * Les factures de l'assureur ce mois se distinguent par leur numéro, dès
+ * qu'il y en a plus d'une ou qu'une deuxième est en cours de saisie.
+ */
+const showsInvoiceNumber = computed(
+    () => props.invoices.length > 1 || props.invoice.number > 1,
+);
+
+/** La facture du même mois au même montant et à la même date de dépôt. */
+const duplicate = computed(() =>
+    findDuplicate(
+        props.invoices,
+        props.invoice.rank,
+        invoiced.value,
+        depositedOn.value,
+    ),
+);
+
+/**
+ * Le montant habituel, quand celui saisi s'en écarte fortement. Une facture
+ * rouverte sans changer son montant a déjà été confirmée : rien à redemander.
+ */
+const unusualTypical = computed(() =>
+    props.declaration?.amount_invoiced !== invoiced.value &&
+    isUnusualAmount(invoiced.value, props.typicalAmount, props.unusualFactor)
+        ? props.typicalAmount
+        : null,
+);
+
+/**
+ * Le récapitulatif, relu avant tout envoi d'une facture. Le navigateur
+ * vérifie d'abord les champs obligatoires, comme l'aurait fait un envoi
+ * direct.
+ */
+const recapOpen = ref(false);
+
+function openRecap(event: MouseEvent): void {
+    const form = (event.currentTarget as HTMLElement).closest('form');
+
+    if (form?.reportValidity() === false) {
+        return;
+    }
+
+    recapOpen.value = true;
+}
+
+/** Les refus du serveur que le récapitulatif ne traite pas lui-même. */
+function otherErrors(errors: Record<string, string>): string[] {
+    return Object.entries(errors)
+        .filter(
+            ([field]) =>
+                field !== 'confirm_duplicate' &&
+                field !== 'confirm_unusual_amount',
+        )
+        .map(([, message]) => message);
+}
 
 const revisions = computed(() => props.declaration?.revisions ?? []);
 
@@ -281,7 +351,6 @@ function declareNil(): void {
             insurer_id: props.insurer.id,
             period_year: props.period.year,
             period_month: props.period.month,
-            period_half: props.half.value,
         },
         {
             preserveState: 'errors',
@@ -289,6 +358,28 @@ function declareNil(): void {
             onFinish: () => (nilProcessing.value = false),
         },
     );
+}
+
+/**
+ * Supprimer une facture saisie en trop. En deux temps, sans boîte de dialogue
+ * du navigateur : le premier clic arme, le second supprime.
+ */
+const deleteArmed = ref(false);
+const deleting = ref(false);
+
+function destroyInvoice(): void {
+    if (!props.declaration?.destroyUrl) {
+        return;
+    }
+
+    router.delete(props.declaration.destroyUrl, {
+        preserveState: 'errors',
+        onStart: () => (deleting.value = true),
+        onFinish: () => {
+            deleting.value = false;
+            deleteArmed.value = false;
+        },
+    });
 }
 
 function withdrawNil(): void {
@@ -419,7 +510,23 @@ const officine = computed(() => {
                     :value="period.month"
                 />
 
-                <input type="hidden" name="period_half" :value="half.value" />
+                <input
+                    type="hidden"
+                    name="invoice_rank"
+                    :value="invoice.rank ?? 'new'"
+                />
+
+                <!--
+                    Le rang seul ne suffit pas : libéré par une suppression, il
+                    peut être repris par une nouvelle facture. Le serveur
+                    refuse l'envoi si l'identifiant ne correspond plus.
+                -->
+                <input
+                    v-if="declaration"
+                    type="hidden"
+                    name="declaration_id"
+                    :value="declaration.id"
+                />
 
                 <input
                     v-if="rejected"
@@ -439,8 +546,8 @@ const officine = computed(() => {
                     <div class="panel-intro">
                         <div class="eyebrow">
                             {{ period.label
-                            }}<template v-if="half.label">
-                                · {{ half.label.toUpperCase() }}</template
+                            }}<template v-if="showsInvoiceNumber">
+                                · FACTURE {{ invoice.number }}</template
                             >
                         </div>
 
@@ -467,46 +574,56 @@ const officine = computed(() => {
                         />
 
                         <!--
-                            Assureur facturé par quinzaine : deux factures ce
-                            mois, chacune avec son dépôt, ses versements et sa
-                            pénalité. Le tour les enchaîne ; ces onglets
-                            permettent de revenir sur l'une ou l'autre.
+                            Autant de factures que le mois en compte pour cet
+                            assureur, chacune avec son dépôt, ses versements et
+                            sa pénalité. Le tour passe à l'assureur suivant dès
+                            la première ; ces onglets reviennent sur une
+                            facture ou en ajoutent une.
                         -->
                         <nav
-                            v-if="halves.length > 0"
-                            class="half-tabs"
-                            aria-label="Quinzaine"
+                            v-if="invoices.length > 0"
+                            class="invoice-tabs"
+                            aria-label="Factures de ce mois"
                         >
                             <Link
-                                v-for="one in halves"
-                                :key="one.value"
+                                v-for="one in invoices"
+                                :key="one.rank"
                                 :href="one.url"
-                                class="half-tab"
-                                :class="{ 'half-tab-current': one.isCurrent }"
+                                class="invoice-tab"
+                                :class="{
+                                    'invoice-tab-current': one.isCurrent,
+                                }"
                                 :aria-current="
                                     one.isCurrent ? 'page' : undefined
                                 "
+                                :title="one.designation ?? undefined"
                             >
-                                {{ one.label }}
-                                <span
-                                    v-if="one.isAnswered"
-                                    class="half-tab-done"
-                                    aria-label="répondue"
-                                    >✓</span
-                                >
+                                Facture {{ one.rank }}
+                                <span class="invoice-tab-amount">
+                                    {{ formatAmount(one.amountInvoiced) }} F
+                                </span>
+                            </Link>
+
+                            <span
+                                v-if="invoice.rank === null"
+                                class="invoice-tab invoice-tab-current"
+                                aria-current="page"
+                            >
+                                Facture {{ invoice.number }} · nouvelle
+                            </span>
+
+                            <Link
+                                v-else-if="newInvoiceUrl"
+                                :href="newInvoiceUrl"
+                                class="invoice-tab invoice-tab-add"
+                            >
+                                + Ajouter une facture
                             </Link>
                         </nav>
 
                         <div v-if="nilDeclaration" class="nil-notice">
                             <p>
-                                <strong
-                                    >Aucune facture
-                                    {{
-                                        half.label
-                                            ? `sur la ${half.label}`
-                                            : 'ce mois'
-                                    }}</strong
-                                >
+                                <strong>Aucune facture ce mois</strong>
                                 pour
                                 {{ insurer.name }}, indiqué par
                                 {{ nilDeclaration.authorName }}
@@ -528,6 +645,51 @@ const officine = computed(() => {
                                 Retirer la mention
                             </button>
                         </div>
+                    </div>
+
+                    <!--
+                        Ce qui distingue une facture d'une autre du même mois,
+                        et ce qui empêche de déclarer deux fois la même : son
+                        numéro est refusé s'il est déjà déclaré pour cet
+                        assureur, quel que soit le mois.
+                    -->
+                    <div class="invoice-meta">
+                        <FormField
+                            label="DÉSIGNATION · facultative"
+                            :error="errors.designation"
+                        >
+                            <input
+                                v-model="designation"
+                                type="text"
+                                name="designation"
+                                maxlength="150"
+                                autocomplete="off"
+                                placeholder="Nature ou objet de la facture"
+                                class="meta-input"
+                                :class="{
+                                    'meta-input-error': errors.designation,
+                                }"
+                            />
+                        </FormField>
+
+                        <FormField
+                            label="N° DE FACTURE · facultatif"
+                            :error="errors.invoice_reference"
+                        >
+                            <input
+                                v-model="reference"
+                                type="text"
+                                name="invoice_reference"
+                                maxlength="50"
+                                autocomplete="off"
+                                placeholder="Ex. FAC-2026-0142"
+                                class="meta-input"
+                                :class="{
+                                    'meta-input-error':
+                                        errors.invoice_reference,
+                                }"
+                            />
+                        </FormField>
                     </div>
 
                     <div class="amounts">
@@ -552,9 +714,7 @@ const officine = computed(() => {
                         du statut auquel il appartient.
                     -->
                     <p v-if="declaresNil" class="nil-hint">
-                        Montant à 0 :
-                        {{ half.label ? `la ${half.label}` : 'ce mois' }} sera
-                        enregistré{{ half.label ? 'e' : '' }} comme
+                        Montant à 0 : ce mois sera enregistré comme
                         <strong>sans facture</strong> pour {{ insurer.name }}.
                         Aucune date de dépôt n'est demandée.
                     </p>
@@ -643,6 +803,45 @@ const officine = computed(() => {
 
                         <span class="secondary-arrow"> → </span>
                     </button>
+
+                    <div v-if="declaration?.destroyUrl" class="delete-invoice">
+                        <button
+                            v-if="!deleteArmed"
+                            type="button"
+                            class="nil-link"
+                            @click="deleteArmed = true"
+                        >
+                            Supprimer cette facture
+                        </button>
+
+                        <template v-else>
+                            <p>
+                                La facture {{ invoice.number }} de
+                                {{ insurer.name }}, ses versements et son
+                                historique seront supprimés.
+                            </p>
+
+                            <div class="delete-actions">
+                                <button
+                                    type="button"
+                                    class="delete-confirm"
+                                    :disabled="deleting"
+                                    @click="destroyInvoice"
+                                >
+                                    Confirmer la suppression
+                                </button>
+
+                                <button
+                                    type="button"
+                                    class="nil-link"
+                                    :disabled="deleting"
+                                    @click="deleteArmed = false"
+                                >
+                                    Annuler
+                                </button>
+                            </div>
+                        </template>
+                    </div>
 
                     <div v-if="!declaresNil" class="private-note">
                         <button
@@ -908,14 +1107,14 @@ const officine = computed(() => {
                         v-if="
                             errors.period ||
                             errors.insurer_id ||
-                            errors.period_half
+                            errors.invoice_rank
                         "
                         class="general-error"
                     >
                         {{
                             errors.period ??
                             errors.insurer_id ??
-                            errors.period_half
+                            errors.invoice_rank
                         }}
                     </p>
 
@@ -942,10 +1141,17 @@ const officine = computed(() => {
                             </span>
                         </label>
 
+                        <!--
+                            Une facture passe d'abord par le récapitulatif,
+                            dont les boutons envoient le formulaire. « Pas de
+                            facture » part directement : il n'y a rien à
+                            relire.
+                        -->
                         <button
-                            type="submit"
+                            :type="declaresNil ? 'submit' : 'button'"
                             :disabled="processing || exceedsInvoiced"
                             class="submit-button"
+                            @click="declaresNil || openRecap($event)"
                         >
                             <span class="submit-label">{{ submitLabel }}</span>
 
@@ -958,17 +1164,13 @@ const officine = computed(() => {
                         </button>
 
                         <button
-                            v-if="!declaration && !nilDeclaration"
+                            v-if="invoices.length === 0 && !nilDeclaration"
                             type="button"
                             class="nil-button"
                             :disabled="processing || nilProcessing"
                             @click="declareNil"
                         >
-                            Pas de facture
-                            {{
-                                half.label ? `sur la ${half.label}` : 'ce mois'
-                            }}
-                            pour {{ insurer.name }}
+                            Pas de facture ce mois pour {{ insurer.name }}
                         </button>
 
                         <div class="security-note">
@@ -981,6 +1183,27 @@ const officine = computed(() => {
                         </div>
                     </div>
                 </aside>
+
+                <InvoiceRecap
+                    v-if="recapOpen && !declaresNil"
+                    :insurer-name="insurer.name"
+                    :period-label="period.label"
+                    :invoice-number="invoice.number"
+                    :designation="designation"
+                    :reference="reference"
+                    :amount="invoiced"
+                    :deposited-on="depositedOn"
+                    :instalments="instalments"
+                    :status-label="LABELS[status]"
+                    :duplicate-rank="duplicate?.rank ?? null"
+                    :duplicate-error="errors.confirm_duplicate"
+                    :unusual-typical="unusualTypical"
+                    :unusual-error="errors.confirm_unusual_amount"
+                    :other-errors="otherErrors(errors)"
+                    :processing="processing"
+                    :submit-label="submitLabel"
+                    @close="recapOpen = false"
+                />
             </Form>
         </div>
     </div>
@@ -1704,14 +1927,14 @@ const officine = computed(() => {
     line-height: 1.5;
 }
 
-.half-tabs {
+.invoice-tabs {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 14px;
 }
 
-.half-tab {
+.invoice-tab {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -1726,16 +1949,97 @@ const officine = computed(() => {
     font-weight: 600;
 }
 
-.half-tab-current {
+.invoice-tab-current {
     border-color: var(--primary);
     background: var(--primary-soft);
 
     color: var(--primary-dark);
 }
 
-.half-tab-done {
+.invoice-tab-amount {
+    font-family: monospace;
+    font-size: 11.5px;
+    opacity: 0.7;
+}
+
+.invoice-tab-add {
+    border-style: dashed;
+
     color: var(--primary);
-    font-weight: 800;
+    font-weight: 700;
+}
+
+.delete-invoice {
+    margin-top: 14px;
+
+    color: var(--ink);
+
+    font-size: 12.5px;
+}
+
+.delete-invoice p {
+    margin-bottom: 8px;
+}
+
+.delete-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.delete-confirm {
+    padding: 7px 14px;
+
+    border: 0;
+    border-radius: 10px;
+    background: var(--terracotta);
+
+    color: var(--card);
+
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.delete-confirm:disabled {
+    opacity: 0.5;
+}
+
+.invoice-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+@media (max-width: 1023.98px) {
+    .invoice-meta {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.meta-input {
+    width: 100%;
+    height: 46px;
+    padding: 0 12px;
+
+    border: 1.5px solid color-mix(in srgb, var(--ink) 13%, transparent);
+    border-radius: 10px;
+    background: var(--card);
+
+    color: var(--ink);
+
+    font-size: 13px;
+    font-weight: 500;
+
+    outline: none;
+}
+
+.meta-input:focus {
+    border-color: color-mix(in srgb, var(--gold-mid) 55%, transparent);
+}
+
+.meta-input-error {
+    border-color: var(--terracotta);
 }
 
 .nil-link {

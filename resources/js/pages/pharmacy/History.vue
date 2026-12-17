@@ -15,6 +15,8 @@ type Row = {
     year: number;
     month: number;
     monthLabel: string;
+    designation: string | null;
+    invoiceReference: string | null;
     status: DeclarationStatus;
     statusLabel: string;
     invoiced: string;
@@ -206,6 +208,19 @@ const footer = computed(
                         <div class="month-cell">
                             <span class="month-main">
                                 {{ row.monthLabel }}
+                            </span>
+
+                            <!-- Ce qui distingue deux factures du même mois. -->
+                            <span
+                                v-if="row.designation || row.invoiceReference"
+                                class="month-detail"
+                                :title="row.designation ?? undefined"
+                            >
+                                {{
+                                    [row.invoiceReference, row.designation]
+                                        .filter(Boolean)
+                                        .join(' · ')
+                                }}
                             </span>
                         </div>
 
@@ -672,6 +687,16 @@ const footer = computed(
 }
 
 .month-main {
+    white-space: nowrap;
+}
+
+.month-detail {
+    display: block;
+    max-width: 180px;
+    overflow: hidden;
+    color: color-mix(in srgb, var(--ink) 50%, transparent);
+    font-weight: 500;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
 

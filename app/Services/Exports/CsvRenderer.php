@@ -34,8 +34,23 @@ class CsvRenderer
             return '';
         }
 
-        return is_float($value)
-            ? str_replace('.', ',', (string) $value)
-            : (string) $value;
+        if (is_float($value)) {
+            return str_replace('.', ',', (string) $value);
+        }
+
+        return is_string($value) ? self::neutralizeFormula($value) : (string) $value;
+    }
+
+    /**
+     * Keep a typed text from running as a formula once the file is opened.
+     *
+     * Désignation, référence et note privée sont saisies librement : « =… »,
+     * « +… », « @… » ou « -… » suivi d'autre chose qu'un nombre serait lu par
+     * Excel comme une formule. Une apostrophe en tête le force en texte. Un
+     * nombre négatif écrit en chaîne, ou un tiret seul, passe tel quel.
+     */
+    public static function neutralizeFormula(string $value): string
+    {
+        return preg_match('/^[=+@\t\r]|^-(?![\d\s,.]*$)/', $value) === 1 ? "'".$value : $value;
     }
 }
