@@ -496,6 +496,7 @@ const officine = computed(() => {
             <Form
                 action="/pharmacy/declare"
                 method="post"
+                id="declare-form"
                 :options="{ preserveState: 'errors' }"
                 class="declare-form"
                 #default="{ errors, processing }"
@@ -1186,6 +1187,7 @@ const officine = computed(() => {
 
                 <InvoiceRecap
                     v-if="recapOpen && !declaresNil"
+                    form-id="declare-form"
                     :insurer-name="insurer.name"
                     :period-label="period.label"
                     :invoice-number="invoice.number"
@@ -2008,6 +2010,7 @@ const officine = computed(() => {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
+    margin-top: 22px;
     margin-bottom: 18px;
 }
 
