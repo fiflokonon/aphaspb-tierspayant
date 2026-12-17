@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\PeriodHalf;
 use Closure;
 use Database\Factories\NilDeclarationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -25,7 +24,6 @@ use Illuminate\Support\Facades\DB;
  * @property int $insurer_id
  * @property int $period_year
  * @property int $period_month
- * @property PeriodHalf $period_half
  * @property int|null $user_id
  * @property string $author_name
  * @property Carbon|null $created_at
@@ -33,20 +31,11 @@ use Illuminate\Support\Facades\DB;
  * @property-read Pharmacy $pharmacy
  * @property-read Insurer $insurer
  */
-#[Fillable(['pharmacy_id', 'insurer_id', 'period_year', 'period_month', 'period_half', 'user_id', 'author_name'])]
+#[Fillable(['pharmacy_id', 'insurer_id', 'period_year', 'period_month', 'user_id', 'author_name'])]
 class NilDeclaration extends Model
 {
     /** @use HasFactory<NilDeclarationFactory> */
     use HasFactory;
-
-    /**
-     * The default attribute values: the whole month (PeriodHalf::Whole).
-     *
-     * @var array<string, mixed>
-     */
-    protected $attributes = [
-        'period_half' => 0,
-    ];
 
     /**
      * Get the attributes that should be cast.
@@ -58,7 +47,6 @@ class NilDeclaration extends Model
         return [
             'period_year' => 'integer',
             'period_month' => 'integer',
-            'period_half' => PeriodHalf::class,
         ];
     }
 
@@ -72,29 +60,19 @@ class NilDeclaration extends Model
      * tabs) still counts once. The constraint runs inside each branch, on
      * unprefixed columns, so neither table is read whole.
      *
-     * A month billed by fortnight is answered only once both halves are: the
-     * HAVING keeps a month with a whole-month answer (MIN = 0), or with two
-     * distinct halves. One query still, grouped on the selected columns only,
-     * which MySQL's ONLY_FULL_GROUP_BY accepts.
+     * One declared invoice answers the month, however many more follow: the
+     * officine adds them as they are deposited.
      *
      * @param  Closure(QueryBuilder): mixed  $constrain
      */
     public static function answeredMonths(Closure $constrain): QueryBuilder
     {
         $columns = ['pharmacy_id', 'insurer_id', 'period_year', 'period_month'];
-        $answers = [...$columns, 'period_half'];
 
-        return DB::query()
-            ->fromSub(
-                DB::table('declarations')
-                    ->select($answers)
-                    ->where($constrain)
-                    ->union(DB::table('nil_declarations')->select($answers)->where($constrain)),
-                'answers',
-            )
+        return DB::table('declarations')
             ->select($columns)
-            ->groupBy($columns)
-            ->havingRaw('MIN(period_half) = ? OR COUNT(DISTINCT period_half) = 2', [PeriodHalf::Whole->value]);
+            ->where($constrain)
+            ->union(DB::table('nil_declarations')->select($columns)->where($constrain));
     }
 
     /**

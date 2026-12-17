@@ -8,27 +8,35 @@ use App\Actions\Declarations\RecordPaymentInstalments;
 use App\Actions\Declarations\SettlePenalty;
 use App\Data\Period;
 use App\Enums\PenaltySettlement;
-use App\Enums\PeriodHalf;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Pharmacy\SaveDeclarationRequest;
 use App\Models\Declaration;
+use App\Models\DeclarationDeletion;
 use App\Models\DeclarationRevision;
 use App\Models\Insurer;
 use App\Models\NilDeclaration;
 use App\Models\Pharmacy;
+use App\Rules\DeclarablePeriod;
 use App\Services\Declarations\DeclarationCalendar;
 use App\Services\Declarations\DeclarationRange;
+use App\Services\Declarations\InvoiceSafeguards;
 use App\Services\Declarations\MonthlyDeclarationRun;
 use App\Services\Declarations\PenaltyCalculator;
 use App\Support\MonthLabel;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
  * Screen 3a — one insurer at a time, two amounts, a derived status.
+ *
+ * An insurer may carry several invoices a month: the round moves on after the
+ * first, and the form lists the insurer's invoices to correct one or add
+ * another.
  *
  * The round is rebuilt from stored declarations on every request rather than
  * held in a session, so an officine interrupted mid-round simply comes back.
@@ -42,19 +50,15 @@ class DeclarationController extends Controller
         //
     }
 
-    public function show(Request $request, PenaltyCalculator $penalties): Response
+    public function show(Request $request, PenaltyCalculator $penalties, InvoiceSafeguards $safeguards): Response
     {
         $pharmacy = $request->user()->currentPharmacy;
         $period = $this->period($request);
         $run = new MonthlyDeclarationRun($pharmacy, $period);
 
-        if ($request->integer('insurer') !== 0) {
-            $insurer = $run->insurer($request->integer('insurer'));
-            $half = $insurer === null ? PeriodHalf::Whole : $this->requestedHalf($request, $run, $insurer);
-        } else {
-            $slot = $run->nextSlot();
-            [$insurer, $half] = [$slot['insurer'] ?? null, $slot['half'] ?? PeriodHalf::Whole];
-        }
+        $insurer = $request->integer('insurer') !== 0
+            ? $run->insurer($request->integer('insurer'))
+            : $run->nextInsurer();
 
         if ($insurer === null) {
             return Inertia::render('pharmacy/DeclareDone', [
@@ -68,9 +72,16 @@ class DeclarationController extends Controller
 
         // L'assureur porte la clause de pénalité : celui du tour, attaché sans
         // requête. Les versements, déjà chargés par le tour, en donnent le calcul.
-        $declaration = $run->declarationFor($insurer, $half)?->setRelation('insurer', $insurer);
-        $nilDeclaration = $run->nilDeclarationFor($insurer, $half);
-        $halves = $run->halvesFor($insurer);
+        $rank = $this->requestedRank($request, $run, $insurer);
+        $declaration = $rank === null ? null : $run->declarationFor($insurer, $rank)?->setRelation('insurer', $insurer);
+        $nilDeclaration = $run->nilDeclarationFor($insurer);
+        $invoices = $run->declarationsFor($insurer);
+        $invoiceUrl = fn (int|string $invoice): string => route('pharmacy.declare', [
+            'year' => $period->year,
+            'month' => $period->month,
+            'insurer' => $insurer->id,
+            'invoice' => $invoice,
+        ]);
 
         return Inertia::render('pharmacy/Declare', [
             'insurer' => [
@@ -79,27 +90,27 @@ class DeclarationController extends Controller
                 'standardDelayDays' => $insurer->standard_delay_days,
             ],
             'progress' => $run->progressFor($insurer),
-            // La quinzaine affichée, et les deux d'un assureur facturé par
-            // quinzaine pour passer de l'une à l'autre. Vide pour un mois entier.
-            'half' => [
-                'value' => $half->value,
-                'label' => $half->label(),
+            // La facture affichée : `rank` null pour une nouvelle, dont
+            // `number` annonce le rang qu'elle prendra.
+            'invoice' => [
+                'rank' => $declaration?->invoice_rank,
+                'number' => $declaration === null ? $run->nextRankFor($insurer) : $declaration->invoice_rank,
             ],
-            'halves' => count($halves) < 2 ? [] : array_map(
-                fn (PeriodHalf $one): array => [
-                    'value' => $one->value,
-                    'label' => $one->label(),
-                    'isAnswered' => $run->isSlotAnswered($insurer, $one),
-                    'isCurrent' => $one === $half,
-                    'url' => route('pharmacy.declare', [
-                        'year' => $period->year,
-                        'month' => $period->month,
-                        'insurer' => $insurer->id,
-                        'half' => $one->value,
-                    ]),
-                ],
-                $halves,
-            ),
+            // Les factures déjà déclarées pour cet assureur ce mois, pour
+            // passer de l'une à l'autre et repérer un doublon avant l'envoi.
+            'invoices' => $invoices->map(fn (Declaration $one): array => [
+                'rank' => $one->invoice_rank,
+                'designation' => $one->designation,
+                'amountInvoiced' => $one->amount_invoiced,
+                'invoiceDepositedOn' => $one->invoice_deposited_on?->toDateString(),
+                'isCurrent' => $one->invoice_rank === $declaration?->invoice_rank,
+                'url' => $invoiceUrl($one->invoice_rank),
+            ])->all(),
+            'newInvoiceUrl' => $invoices->isEmpty() ? null : $invoiceUrl('new'),
+            // Le montant habituel des factures à cet assureur : au-delà de
+            // trois fois plus ou moins, le récapitulatif demande confirmation.
+            'typicalAmount' => $safeguards->typicalAmount($pharmacy->id, $insurer->id, $declaration?->id),
+            'unusualFactor' => InvoiceSafeguards::UNUSUAL_FACTOR,
             // Les autres assureurs encore sans réponse ce mois : la case
             // « aucune facture non plus pour eux » n'apparaît que s'il y en a.
             'remainingAfter' => $run->unansweredCount() - ($run->isAnswered($insurer) ? 0 : 1),
@@ -119,6 +130,13 @@ class DeclarationController extends Controller
                 'destroyUrl' => route('pharmacy.nil-declarations.destroy', $nilDeclaration),
             ],
             'declaration' => $declaration === null ? null : [
+                'id' => $declaration->id,
+                'designation' => $declaration->designation,
+                'invoice_reference' => $declaration->invoice_reference,
+                // Seules les factures 2 et suivantes se suppriment (destroy()).
+                'destroyUrl' => $declaration->invoice_rank > 1
+                    ? route('pharmacy.declarations.destroy', $declaration)
+                    : null,
                 'amount_invoiced' => $declaration->amount_invoiced,
                 'amount_received' => $declaration->amount_received,
                 'status' => $declaration->status,
@@ -182,14 +200,14 @@ class DeclarationController extends Controller
         // réponse est enregistrée sans chiffre, rien n'entre dans les
         // agrégats. Voir SaveDeclarationRequest::isNilDeclaration().
         if ($request->isNilDeclaration()) {
-            $recordNil->handle($pharmacy, $year, $month, $request->user(), $request->integer('insurer_id'), $request->periodHalf());
+            $recordNil->handle($pharmacy, $year, $month, $request->user(), $request->integer('insurer_id'));
             $remaining = $this->recordRemainingWithoutInvoice($request, $recordNil);
 
             Inertia::flash('toast', [
                 'type' => 'success',
                 'message' => sprintf(
                     '%s : pas de facture pour %s%s.',
-                    MonthLabel::short($month, $year, $request->periodHalf()),
+                    MonthLabel::short($month, $year),
                     $pharmacy->insurers()->whereKey($request->integer('insurer_id'))->value('name'),
                     match (true) {
                         $remaining === 1 => ' ni pour 1 autre assureur',
@@ -204,21 +222,17 @@ class DeclarationController extends Controller
 
         $choice = $request->penaltyChoice();
 
+        // La facture corrigée, lue par la validation avant toute écriture ;
+        // null pour une nouvelle.
+        $existing = $request->existingInvoice();
+
         // L'état de clôture que le formulaire a affiché : c'est contre lui, et
         // non contre la base, que le choix se juge. Sinon un formulaire
         // périmé défait en silence une clôture faite ailleurs entre-temps
         // (écran assureur, collègue). Sans ce champ (onglet ancien, API),
         // repli sur l'état enregistré, lu avant toute écriture : les
-        // versements ci-dessous peuvent lever la clôture. Sans choix, rien
-        // à juger : pas de lecture.
-        $shown = $choice === null ? null : $request->penaltyShown() ?? Declaration::query()
-            ->where('pharmacy_id', $pharmacy->id)
-            ->where('insurer_id', $request->integer('insurer_id'))
-            ->where('period_year', $request->integer('period_year'))
-            ->where('period_month', $request->integer('period_month'))
-            ->where('period_half', $request->periodHalf())
-            ->first(['penalty_settlement'])
-            ?->penalty_settlement->value ?? 'due';
+        // versements ci-dessous peuvent lever la clôture.
+        $shown = $choice === null ? null : $request->penaltyShown() ?? $existing?->penalty_settlement->value ?? 'due';
 
         $notice = null;
 
@@ -227,36 +241,89 @@ class DeclarationController extends Controller
         // committés : la trace perd cet enregistrement, et la sauvegarde
         // suivante se compare à une révision périmée, donc enregistre une
         // correction réelle comme si c'était la précédente.
-        DB::transaction(function () use ($request, $pharmacy, $recordInstalments, $recordRevision, $settle, $choice, $shown, &$notice) {
-            $declaration = Declaration::query()->updateOrCreate(
-                [
-                    'pharmacy_id' => $pharmacy->id,
-                    'insurer_id' => $request->integer('insurer_id'),
-                    'period_year' => $request->integer('period_year'),
-                    'period_month' => $request->integer('period_month'),
-                    'period_half' => $request->periodHalf(),
-                ],
-                [
-                    'amount_invoiced' => $request->integer('amount_invoiced'),
-                    'status' => $request->resolvedStatus(),
-                    'is_status_manual' => $request->isStatusManual(),
-                    // Neither the received total, the payment date nor the
-                    // delay is stored from here: the instalments below are the
-                    // source of all three, so the client has no say over them.
-                    'invoice_deposited_on' => $request->date('invoice_deposited_on'),
-                    'private_note' => $request->input('private_note') ?: null,
-                ],
-            );
+        try {
+            $this->saveInvoice($request, $pharmacy, $existing, $recordInstalments, $recordRevision, $settle, $choice, $shown, $notice);
+        } catch (UniqueConstraintViolationException $exception) {
+            // Les contrôles de la validation précèdent la transaction : deux
+            // envois simultanés les passent tous deux, et l'index unique
+            // départage. Un message, pas une page d'erreur.
+            throw ValidationException::withMessages(str_contains($exception->getMessage(), 'reference')
+                ? ['invoice_reference' => 'Cette référence vient d\'être déclarée pour cet assureur : rechargez la page.']
+                : ['invoice_rank' => 'Une autre facture vient d\'être enregistrée pour cet assureur : rechargez la page avant de recommencer.']);
+        }
 
-            // Une facture saisie contredit un « pas de facture » de la même
-            // période (mois ou quinzaine) : c'est la facture qui fait foi.
-            NilDeclaration::query()
-                ->where('pharmacy_id', $pharmacy->id)
-                ->where('insurer_id', $declaration->insurer_id)
-                ->where('period_year', $declaration->period_year)
-                ->where('period_month', $declaration->period_month)
-                ->where('period_half', $declaration->period_half)
-                ->delete();
+        $this->recordRemainingWithoutInvoice($request, $recordNil);
+
+        if ($notice !== null) {
+            Inertia::flash('toast', $notice);
+        }
+
+        if ($request->input('then') === 'another') {
+            return to_route('pharmacy.declare', [
+                'year' => $year,
+                'month' => $month,
+                'insurer' => $request->integer('insurer_id'),
+                'invoice' => 'new',
+            ]);
+        }
+
+        return $this->backToRound($year, $month);
+    }
+
+    /**
+     * Les écritures d'un enregistrement, qui tiennent ou tombent ensemble.
+     *
+     * @param  array{type: string, message: string}|null  $notice  Le toast à montrer, rempli ici.
+     */
+    protected function saveInvoice(
+        SaveDeclarationRequest $request,
+        Pharmacy $pharmacy,
+        ?Declaration $existing,
+        RecordPaymentInstalments $recordInstalments,
+        RecordDeclarationRevision $recordRevision,
+        SettlePenalty $settle,
+        ?string $choice,
+        ?string $shown,
+        ?array &$notice,
+    ): void {
+        DB::transaction(function () use ($request, $pharmacy, $existing, $recordInstalments, $recordRevision, $settle, $choice, $shown, &$notice) {
+            $month = [
+                'pharmacy_id' => $pharmacy->id,
+                'insurer_id' => $request->integer('insurer_id'),
+                'period_year' => $request->integer('period_year'),
+                'period_month' => $request->integer('period_month'),
+            ];
+
+            $attributes = [
+                'designation' => $request->input('designation') ?: null,
+                'invoice_reference' => Declaration::normalizeReference($request->input('invoice_reference')),
+                'amount_invoiced' => $request->integer('amount_invoiced'),
+                'status' => $request->resolvedStatus(),
+                'is_status_manual' => $request->isStatusManual(),
+                // Neither the received total, the payment date nor the
+                // delay is stored from here: the instalments below are the
+                // source of all three, so the client has no say over them.
+                'invoice_deposited_on' => $request->date('invoice_deposited_on'),
+                'private_note' => $request->input('private_note') ?: null,
+            ];
+
+            // Une nouvelle facture prend le rang suivant le plus haut du mois,
+            // choisi ici et non par le client. Deux envois simultanés butent
+            // sur l'index unique plutôt que d'écrire l'un sur l'autre.
+            if ($existing !== null) {
+                $declaration = $existing;
+                $declaration->fill($attributes)->save();
+            } else {
+                $declaration = Declaration::query()->create([
+                    ...$month,
+                    'invoice_rank' => (int) Declaration::query()->where($month)->max('invoice_rank') + 1,
+                    ...$attributes,
+                ]);
+            }
+
+            // Une facture saisie contredit un « pas de facture » du même mois :
+            // c'est la facture qui fait foi.
+            NilDeclaration::query()->where($month)->delete();
 
             // Written after the declaration, and only then: the delay of each
             // transfer is counted from the deposit date this save has settled.
@@ -289,7 +356,7 @@ class DeclarationController extends Controller
                 $notice = [
                     'type' => 'warning',
                     'message' => $reopened->message(
-                        MonthLabel::short($saved->period_month, $saved->period_year, $saved->period_half),
+                        MonthLabel::short($saved->period_month, $saved->period_year, $saved->invoice_rank),
                         $saved->insurer->name,
                     ),
                 ];
@@ -299,21 +366,65 @@ class DeclarationController extends Controller
             // antérieure photographierait l'état de l'enregistrement précédent.
             $recordRevision->handle($saved, $request->user());
         });
+    }
 
-        $this->recordRemainingWithoutInvoice($request, $recordNil);
+    /**
+     * Supprimer une facture saisie en trop : la même déclarée deux fois, par
+     * exemple. Une correction ne peut pas la faire disparaître, et elle
+     * compterait sinon dans chaque statistique comme une vraie facture.
+     *
+     * Réservé aux factures 2 et suivantes : la première répond l'assureur
+     * pour le mois, et se corrige ou se rejette, elle ne s'efface pas. Ses
+     * versements et ses révisions partent avec elle : DeclarationDeletion
+     * garde d'abord ce qu'elle disait et qui l'a supprimée.
+     *
+     * La déclaration d'une autre officine rend 404 : répondre « interdit »
+     * confirmerait qu'elle existe.
+     */
+    public function destroy(Request $request, Declaration $declaration): RedirectResponse
+    {
+        abort_unless($declaration->pharmacy_id === $request->user()->currentPharmacy?->id, 404);
 
-        if ($notice !== null) {
-            Inertia::flash('toast', $notice);
+        // Même fenêtre que l'enregistrement : un mois sous le plancher n'est
+        // plus modifiable, donc plus supprimable.
+        validator(
+            ['period' => [$declaration->period_year, $declaration->period_month]],
+            ['period' => [new DeclarablePeriod]],
+        )->validate();
+
+        if ($declaration->invoice_rank <= 1) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'La première facture du mois ne se supprime pas : corrigez-la, ou déclarez-la rejetée.',
+            ]);
+
+            return back();
         }
 
-        return $this->backToRound($year, $month);
+        $label = MonthLabel::short($declaration->period_month, $declaration->period_year, $declaration->invoice_rank);
+        $insurerName = $declaration->insurer()->value('name');
+
+        DB::transaction(function () use ($declaration, $request) {
+            DeclarationDeletion::record($declaration->load('payments'), $request->user());
+            $declaration->delete();
+        });
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => sprintf('%s supprimée pour %s.', $label, $insurerName),
+        ]);
+
+        return to_route('pharmacy.declare', [
+            'year' => $declaration->period_year,
+            'month' => $declaration->period_month,
+            'insurer' => $declaration->insurer_id,
+        ]);
     }
 
     /**
      * « Aucune facture non plus pour les assureurs restants » : la case du
      * formulaire, appliquée après l'enregistrement de l'assureur en cours, qui
-     * n'est jamais compté parmi les restants — pas même son autre quinzaine,
-     * dont la facture peut simplement ne pas être encore déposée.
+     * n'est jamais compté parmi les restants.
      */
     protected function recordRemainingWithoutInvoice(SaveDeclarationRequest $request, RecordNilDeclarations $recordNil): int
     {
@@ -331,16 +442,26 @@ class DeclarationController extends Controller
     }
 
     /**
-     * The half asked for in the query string, when the month asks it of this
-     * insurer; otherwise the first one still open.
+     * The invoice asked for in the query string, or null for a new one.
+     *
+     * « new » opens a blank form; a rank the month does not hold, or none at
+     * all, opens the insurer's first invoice — a blank form when it has none.
+     * The `half` of links written before several invoices (1 or 2) names the
+     * same invoice as its rank.
      */
-    protected function requestedHalf(Request $request, MonthlyDeclarationRun $run, Insurer $insurer): PeriodHalf
+    protected function requestedRank(Request $request, MonthlyDeclarationRun $run, Insurer $insurer): ?int
     {
-        $asked = $request->has('half') ? PeriodHalf::tryFrom($request->integer('half')) : null;
+        if ($request->query('invoice') === 'new') {
+            return null;
+        }
 
-        return $asked !== null && in_array($asked, $run->halvesFor($insurer), true)
-            ? $asked
-            : $run->defaultHalfFor($insurer);
+        $asked = $request->integer('invoice') ?: $request->integer('half');
+
+        if ($asked > 0 && $run->declarationFor($insurer, $asked) !== null) {
+            return $asked;
+        }
+
+        return $run->declarationsFor($insurer)->first()?->invoice_rank;
     }
 
     /**

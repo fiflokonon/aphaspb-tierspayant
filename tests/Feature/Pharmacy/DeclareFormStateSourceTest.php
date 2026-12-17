@@ -24,11 +24,12 @@ test('the declaration form keeps its state only on validation errors', function 
         ->and($matches[0])->toContain(':options="{ preserveState: \'errors\' }"');
 });
 
-test('the nil declaration visits keep their state only on validation errors', function () {
+test('the nil declaration and invoice deletion visits keep their state only on validation errors', function () {
     expect(preg_match('#<script\b[^>]*>(.*?)</script>#s', declareSource(), $matches))->toBe(1);
 
     $script = $matches[1];
 
-    expect(preg_match_all('#router\.(post|delete)\(#', $script))->toBe(2)
-        ->and(substr_count($script, "preserveState: 'errors'"))->toBe(2);
+    // « Pas de facture », retrait de la mention, suppression d'une facture.
+    expect(preg_match_all('#router\.(post|delete)\(#', $script))->toBe(3)
+        ->and(substr_count($script, "preserveState: 'errors'"))->toBe(3);
 });

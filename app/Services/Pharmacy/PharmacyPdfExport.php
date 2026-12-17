@@ -172,9 +172,9 @@ class PharmacyPdfExport
                 'outstanding' => max(0, $invoiced - $received),
                 // Du plus récent au plus ancien, comme la table de détail.
                 'months' => array_values($group->sortByDesc(
-                    fn (Declaration $one): int => ($one->period_year * 12 + $one->period_month) * 3 + $one->period_half->value,
+                    fn (Declaration $one): int => ($one->period_year * 12 + $one->period_month) * 1000 + $one->invoice_rank,
                 )->map(fn (Declaration $one): array => [
-                    'monthLabel' => MonthLabel::short($one->period_month, $one->period_year, $one->period_half),
+                    'monthLabel' => MonthLabel::short($one->period_month, $one->period_year, $one->invoice_rank),
                     'statusLabel' => $one->status->label(),
                     'invoiced' => $one->amount_invoiced,
                     'received' => $one->amount_received,

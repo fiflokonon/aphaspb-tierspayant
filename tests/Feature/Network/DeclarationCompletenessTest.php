@@ -3,7 +3,6 @@
 use App\Data\Period;
 use App\Enums\CompletenessState;
 use App\Enums\DeclarationStatus;
-use App\Enums\PeriodHalf;
 use App\Models\Declaration;
 use App\Models\Insurer;
 use App\Models\NilDeclaration;
@@ -144,26 +143,22 @@ test('an insurer reported without invoice completes the month like a declaration
         ->toBe(['Sans facture NSIA' => CompletenessState::Complete]);
 });
 
-test('an insurer billed by fortnight completes the month only with both halves', function () {
+test('one invoice answers an insurer, however many more the month holds', function () {
     [$first, $second] = $this->insurers;
-    $half = trackedPharmacy('A Une quinzaine');
-    $both = trackedPharmacy('B Deux quinzaines');
+    $one = trackedPharmacy('A Une facture');
+    $several = trackedPharmacy('B Trois factures');
 
-    foreach ([$half, $both] as $pharmacy) {
-        declareAugust($pharmacy, $first);
-        declareAugust($pharmacy, $second, ['period_half' => PeriodHalf::First]);
+    declareAugust($one, $first);
+    declareAugust($one, $second);
+
+    declareAugust($several, $first);
+
+    foreach ([1, 2, 3] as $rank) {
+        declareAugust($several, $second, ['invoice_rank' => $rank]);
     }
 
-    NilDeclaration::factory()->create([
-        'pharmacy_id' => $both->id,
-        'insurer_id' => $second->id,
-        'period_year' => 2026,
-        'period_month' => 8,
-        'period_half' => PeriodHalf::Second,
-    ]);
-
     expect(statesFor($this->completeness->forMonth(new Period(2026, 8))))->toBe([
-        'A Une quinzaine' => CompletenessState::Partial,
-        'B Deux quinzaines' => CompletenessState::Complete,
+        'A Une facture' => CompletenessState::Complete,
+        'B Trois factures' => CompletenessState::Complete,
     ]);
 });
