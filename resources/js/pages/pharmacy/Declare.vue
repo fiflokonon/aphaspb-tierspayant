@@ -2,6 +2,7 @@
 import { usePage } from '@inertiajs/vue3';
 
 import { Form, Head, Link, router, setLayoutProps } from '@inertiajs/vue3';
+import { ChevronLeft, ChevronRight } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import NilDeclarationController from '@/actions/App/Http/Controllers/Pharmacy/NilDeclarationController';
 import AmountField from '@/components/aphaspb/AmountField.vue';
@@ -13,6 +14,11 @@ import PaymentInstalments from '@/components/aphaspb/PaymentInstalments.vue';
 import type { Instalment } from '@/components/aphaspb/PaymentInstalments.vue';
 import PeriodPicker from '@/components/aphaspb/PeriodPicker.vue';
 import { formatAmount, formatFcfa } from '@/lib/fcfa';
+import {
+    COMPACT_FROM,
+    invoiceNeighbours,
+    invoicedTotal,
+} from '@/lib/invoiceNavigation';
 import { findDuplicate, isUnusualAmount } from '@/lib/invoiceSafeguards';
 import { revisionPenaltyLine } from '@/lib/revisionPenalty';
 import type { DeclarationStatus, SelectablePeriod } from '@/types/aphaspb';
@@ -263,6 +269,37 @@ const submitLabel = computed(() => {
  * Les factures de l'assureur ce mois se distinguent par leur numéro, dès
  * qu'il y en a plus d'une ou qu'une deuxième est en cours de saisie.
  */
+/**
+ * À partir de COMPACT_FROM factures, une barre « ‹ Facture 7 sur 10 › » et un
+ * menu remplacent les pastilles, qui passeraient sur plusieurs lignes.
+ */
+const compactInvoices = computed(() => props.invoices.length >= COMPACT_FROM);
+
+const neighbours = computed(() =>
+    invoiceNeighbours(props.invoices, props.invoice.rank),
+);
+
+const monthTotal = computed(() => invoicedTotal(props.invoices));
+
+/** Le libellé d'une facture dans le menu : numéro, désignation, montant. */
+function invoiceOption(one: InvoiceLink): string {
+    return [
+        `Facture ${one.rank}`,
+        one.designation,
+        `${formatAmount(one.amountInvoiced)} F`,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+}
+
+function goToInvoice(event: Event): void {
+    const url = (event.target as HTMLSelectElement).value;
+
+    if (url !== '') {
+        router.visit(url);
+    }
+}
+
 const showsInvoiceNumber = computed(
     () => props.invoices.length > 1 || props.invoice.number > 1,
 );
@@ -582,7 +619,92 @@ const officine = computed(() => {
                             facture ou en ajoutent une.
                         -->
                         <nav
-                            v-if="invoices.length > 0"
+                            v-if="compactInvoices"
+                            class="invoice-bar"
+                            aria-label="Factures de ce mois"
+                        >
+                            <div class="invoice-bar-row">
+                                <Link
+                                    v-if="neighbours.previous"
+                                    :href="neighbours.previous.url"
+                                    class="invoice-bar-step"
+                                    aria-label="Facture précédente"
+                                >
+                                    <ChevronLeft class="size-4" />
+                                </Link>
+                                <span
+                                    v-else
+                                    class="invoice-bar-step invoice-bar-step-off"
+                                    aria-hidden="true"
+                                >
+                                    <ChevronLeft class="size-4" />
+                                </span>
+
+                                <!--
+                                    Sans name : ce menu navigue, il ne part
+                                    pas avec la déclaration.
+                                -->
+                                <select
+                                    class="invoice-bar-select"
+                                    aria-label="Choisir une facture"
+                                    @change="goToInvoice"
+                                >
+                                    <option
+                                        v-if="invoice.rank === null"
+                                        value=""
+                                        selected
+                                    >
+                                        Facture {{ invoice.number }} · nouvelle
+                                    </option>
+                                    <option
+                                        v-for="one in invoices"
+                                        :key="one.rank"
+                                        :value="one.url"
+                                        :selected="one.isCurrent"
+                                    >
+                                        {{ invoiceOption(one) }}
+                                    </option>
+                                </select>
+
+                                <Link
+                                    v-if="neighbours.next"
+                                    :href="neighbours.next.url"
+                                    class="invoice-bar-step"
+                                    aria-label="Facture suivante"
+                                >
+                                    <ChevronRight class="size-4" />
+                                </Link>
+                                <span
+                                    v-else
+                                    class="invoice-bar-step invoice-bar-step-off"
+                                    aria-hidden="true"
+                                >
+                                    <ChevronRight class="size-4" />
+                                </span>
+
+                                <Link
+                                    v-if="
+                                        invoice.rank !== null && newInvoiceUrl
+                                    "
+                                    :href="newInvoiceUrl"
+                                    class="invoice-tab invoice-tab-add"
+                                >
+                                    + Ajouter
+                                </Link>
+                            </div>
+
+                            <p class="invoice-bar-summary">
+                                <template v-if="neighbours.position">
+                                    Facture {{ neighbours.position }} sur
+                                    {{ invoices.length }} ·
+                                </template>
+                                {{ invoices.length }} factures ce mois · total
+                                {{ formatAmount(monthTotal) }} F
+                            </p>
+                        </nav>
+
+                        <nav
+                            v-else-if="invoices.length > 0"
                             class="invoice-tabs"
                             aria-label="Factures de ce mois"
                         >
@@ -2004,6 +2126,58 @@ const officine = computed(() => {
 
 .delete-confirm:disabled {
     opacity: 0.5;
+}
+
+.invoice-bar {
+    margin-top: 14px;
+}
+
+.invoice-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.invoice-bar-step {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+
+    border: 1px solid var(--border);
+    border-radius: 999px;
+
+    color: var(--ink);
+}
+
+.invoice-bar-step-off {
+    opacity: 0.35;
+}
+
+.invoice-bar-select {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    padding: 0 12px;
+
+    border: 1px solid var(--primary);
+    border-radius: 999px;
+    background: var(--primary-soft);
+
+    color: var(--primary-dark);
+
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.invoice-bar-summary {
+    margin-top: 6px;
+
+    color: color-mix(in srgb, var(--ink) 55%, transparent);
+
+    font-size: 12px;
 }
 
 .invoice-meta {
